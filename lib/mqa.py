@@ -1,0 +1,88 @@
+"""Shared helpers: run ffmpeg/ffprobe, parse subtitles, detect speech."""
+import json, re, shutil, subprocess
+
+SRT_TIME = re.compile(r"(?:(\d+):)?(\d{1,2}):(\d{2})[.,](\d{1,3})\s*-->\s*(?:(\d+):)?(\d{1,2}):(\d{2})[.,](\d{1,3})")
+
+
+def need(tool):
+    if not shutil.which(tool):
+        raise SystemExit("error: %s is not installed or not on PATH" % tool)
+
+
+def run(cmd, **kw):
+    return subprocess.run(cmd, capture_output=True, text=True, **kw)
+
+
+def probe(path):
+    need("ffprobe")
+    r = run(["ffprobe", "-v", "error", "-show_format", "-show_streams", "-of", "json", path])
+    if r.returncode != 0:
+        raise SystemExit("error: cannot read %s: %s" % (path, r.stderr.strip()[:200]))
+    return json.loads(r.stdout)
+
+
+def duration(info):
+    return float(info.get("format", {}).get("duration") or 0)
+
+
+def _secs(h, m, s, ms):
+    return int(h or 0) * 3600 + int(m) * 60 + int(s) + int(ms.ljust(3, "0")) / 1000.0
+
+
+def parse_cues(text):
+    """Return [(start, end), ...] from SRT or WebVTT text."""
+    cues = []
+    for m in SRT_TIME.finditer(text):
+        g = m.groups()
+        start, end = _secs(g[0], g[1], g[2], g[3]), _secs(g[4], g[5], g[6], g[7])
+        if end > start:
+            cues.append((start, end))
+    return sorted(cues)
+
+
+def merge(ranges):
+    out = []
+    for s, e in sorted(ranges):
+        if out and s <= out[-1][1]:
+            out[-1] = (out[-1][0], max(out[-1][1], e))
+        else:
+            out.append((s, e))
+    return out
+
+
+def overlap(a, b):
+    """Total overlap in seconds between two lists of merged ranges."""
+    total, i, j = 0.0, 0, 0
+    while i < len(a) and j < len(b):
+        lo, hi = max(a[i][0], b[j][0]), min(a[i][1], b[j][1])
+        if hi > lo:
+            total += hi - lo
+        if a[i][1] < b[j][1]:
+            i += 1
+        else:
+            j += 1
+    return total
+
+
+def speech_ranges(path, total, noise_db=-35, min_silence=0.5):
+    """Speech = everything that is not silence (ffmpeg silencedetect). [] if there is no audio."""
+    need("ffmpeg")
+    r = run(["ffmpeg", "-nostdin", "-i", path, "-vn", "-af", "silencedetect=n=%ddB:d=%s" % (noise_db, min_silence), "-f", "null", "-"])
+    silences, start = [], None
+    for line in r.stderr.splitlines():
+        m = re.search(r"silence_start:\s*(-?[\d.]+)", line)
+        if m:
+            start = max(0.0, float(m.group(1)))
+        m = re.search(r"silence_end:\s*([\d.]+)", line)
+        if m and start is not None:
+            silences.append((start, float(m.group(1)))); start = None
+    if start is not None:
+        silences.append((start, total))
+    speech, pos = [], 0.0
+    for s, e in merge(silences):
+        if s > pos:
+            speech.append((pos, s))
+        pos = max(pos, e)
+    if pos < total:
+        speech.append((pos, total))
+    return [(s, e) for s, e in speech if e - s > 0.05]

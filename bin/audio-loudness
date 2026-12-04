@@ -1,0 +1,90 @@
+#!/usr/bin/env python3
+"""audio-loudness: measure and normalize loudness (EBU R128 / LUFS) with ffmpeg's loudnorm filter.
+
+  audio-loudness measure FILE [--json]
+  audio-loudness check FILE [--lufs -14] [--tolerance 1.0] [--max-true-peak -1.0]       exit 0 ok, 1 out of range
+  audio-loudness normalize IN OUT [--lufs -14] [--true-peak -1.5] [--lra 11]            two passes, linear mode
+  audio-loudness mix VOICE MUSIC OUT [--music-db -10] [--lufs -14] [--true-peak -1.5]   duck music under the voice, then normalize
+
+normalize measures first and then applies the measured values (linear, no automatic gain riding). mix lowers the
+music with a sidechain compressor keyed by the voice, sums both, and normalizes the result.
+Exit codes: 0 ok, 1 check failed, 2 error.
+"""
+import sys; sys.dont_write_bytecode = True
+import argparse, json, os, re, sys, tempfile
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "lib"))
+import mqa  # noqa: E402
+
+
+def measure(path, extra_filter=None, filter_complex=None, extra_inputs=()):
+    f = "loudnorm=I=-23:TP=-2:LRA=11:print_format=json"
+    if filter_complex:
+        cmd = ["ffmpeg", "-nostdin", "-hide_banner", "-i", path, *extra_inputs, "-filter_complex", filter_complex + ",%s" % f, "-f", "null", "-"]
+    else:
+        cmd = ["ffmpeg", "-nostdin", "-hide_banner", "-i", path, "-vn", "-af", f, "-f", "null", "-"]
+    r = mqa.run(cmd)
+    m = re.search(r"\{[^{}]*\"input_i\"[^{}]*\}", r.stderr, re.S)
+    if not m:
+        raise SystemExit("error: could not measure loudness: %s" % r.stderr.strip()[-300:])
+    j = json.loads(m.group(0))
+    return {"lufs": float(j["input_i"]), "true_peak_db": float(j["input_tp"]), "lra": float(j["input_lra"]), "threshold": float(j["input_thresh"]),
+            "_offset": float(j["target_offset"])}
+
+
+def loudnorm_filter(m, lufs, tp, lra):
+    return ("loudnorm=I=%s:TP=%s:LRA=%s:measured_I=%s:measured_TP=%s:measured_LRA=%s:measured_thresh=%s:offset=%s:linear=true"
+            % (lufs, tp, lra, m["lufs"], m["true_peak_db"], m["lra"], m["threshold"], m["_offset"]))
+
+
+def normalize(src, dst, lufs, tp, lra):
+    m = measure(src)
+    r = mqa.run(["ffmpeg", "-nostdin", "-y", "-hide_banner", "-i", src, "-vn", "-af", loudnorm_filter(m, lufs, tp, lra), dst])
+    if r.returncode:
+        raise SystemExit("error: ffmpeg failed: %s" % r.stderr.strip()[-300:])
+
+
+def mix(voice, music, dst, music_db, lufs, tp):
+    graph = ("[1:a]volume=%sdB[m];[0:a]asplit=2[v1][v2];[m][v1]sidechaincompress=threshold=0.04:ratio=8:attack=20:release=500[d];"
+             "[d][v2]amix=inputs=2:normalize=0:duration=longest" % music_db)
+    m = measure(voice, filter_complex=graph, extra_inputs=("-i", music))
+    full = graph + "," + loudnorm_filter(m, lufs, tp, 11)
+    r = mqa.run(["ffmpeg", "-nostdin", "-y", "-hide_banner", "-i", voice, "-i", music, "-filter_complex", full, dst])
+    if r.returncode:
+        raise SystemExit("error: ffmpeg failed: %s" % r.stderr.strip()[-300:])
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="audio-loudness", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sp = ap.add_subparsers(dest="cmd", required=True)
+    s = sp.add_parser("measure"); s.add_argument("file"); s.add_argument("--json", action="store_true")
+    s = sp.add_parser("check"); s.add_argument("file"); s.add_argument("--lufs", type=float, default=-14.0)
+    s.add_argument("--tolerance", type=float, default=1.0); s.add_argument("--max-true-peak", type=float, default=-1.0)
+    s = sp.add_parser("normalize"); s.add_argument("input"); s.add_argument("output")
+    s.add_argument("--lufs", type=float, default=-14.0); s.add_argument("--true-peak", type=float, default=-1.5); s.add_argument("--lra", type=float, default=11.0)
+    s = sp.add_parser("mix"); s.add_argument("voice"); s.add_argument("music"); s.add_argument("output")
+    s.add_argument("--music-db", type=float, default=-10.0); s.add_argument("--lufs", type=float, default=-14.0); s.add_argument("--true-peak", type=float, default=-1.5)
+    a = ap.parse_args(argv)
+    mqa.need("ffmpeg")
+    if a.cmd == "measure":
+        m = {k: v for k, v in measure(a.file).items() if not k.startswith("_")}
+        print(json.dumps(m) if a.json else "LUFS %.1f  true peak %.1f dBTP  LRA %.1f" % (m["lufs"], m["true_peak_db"], m["lra"]))
+        return 0
+    if a.cmd == "check":
+        m = measure(a.file)
+        problems = []
+        if abs(m["lufs"] - a.lufs) > a.tolerance:
+            problems.append("loudness %.1f LUFS is outside %.1f +/- %.1f" % (m["lufs"], a.lufs, a.tolerance))
+        if m["true_peak_db"] > a.max_true_peak:
+            problems.append("true peak %.1f dBTP is above %.1f" % (m["true_peak_db"], a.max_true_peak))
+        print("FAIL " + "; ".join(problems) if problems else "PASS %.1f LUFS, %.1f dBTP" % (m["lufs"], m["true_peak_db"]))
+        return 1 if problems else 0
+    if a.cmd == "normalize":
+        normalize(a.input, a.output, a.lufs, a.true_peak, a.lra)
+    else:
+        mix(a.voice, a.music, a.output, a.music_db, a.lufs, a.true_peak)
+    print("wrote", a.output)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

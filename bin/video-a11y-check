@@ -1,0 +1,125 @@
+#!/usr/bin/env python3
+"""video-a11y-check: automated checks for two WCAG 2.x criteria on a video file, using only ffmpeg/ffprobe.
+
+  video-a11y-check VIDEO [--captions FILE.srt|.vtt] [--speech START:END] [--min-coverage 0.7] [--lead 1.0]
+                         [--fps 30] [--grid 32x18] [--skip-captions] [--skip-flash] [--json]
+
+  1.2.2 Captions (Prerecorded): captions come from --captions, a sibling NAME.srt / NAME.vtt, or an embedded
+        subtitle stream. Speech is --speech or whatever is not silence (silencedetect, -35 dB). Fails if the first
+        cue starts more than --lead seconds after speech starts, the last cue ends more than --lead seconds before
+        speech ends, or the cues cover less than --min-coverage of the speech time.
+  2.3.1 Three flashes or below threshold: see lib/flash.py for the exact (conservative) reading.
+
+This is mechanical help, not a conformance statement: it does not judge caption accuracy, speaker labels or red flashes.
+Exit codes: 0 passed, 1 failed, 2 error.
+"""
+import sys; sys.dont_write_bytecode = True
+import argparse, json, os, sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "lib"))
+import mqa  # noqa: E402
+from flash import FlashDetector, luminance  # noqa: E402
+import subprocess  # noqa: E402
+
+
+def find_captions(video, explicit, info):
+    if explicit:
+        with open(explicit, errors="replace") as fh:
+            return mqa.parse_cues(fh.read()), explicit
+    base = os.path.splitext(video)[0]
+    for ext in (".srt", ".vtt"):
+        if os.path.exists(base + ext):
+            with open(base + ext, errors="replace") as fh:
+                return mqa.parse_cues(fh.read()), base + ext
+    if any(s.get("codec_type") == "subtitle" for s in info.get("streams", [])):
+        r = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-i", video, "-map", "0:s:0", "-f", "srt", "-"], capture_output=True, text=True)
+        return mqa.parse_cues(r.stdout), "embedded stream"
+    return [], None
+
+
+def check_captions(video, info, a):
+    total = mqa.duration(info)
+    if a.speech:
+        s, e = a.speech.split(":")
+        speech = [(float(s), float(e))]
+    elif any(st.get("codec_type") == "audio" for st in info.get("streams", [])):
+        speech = mqa.speech_ranges(video, total)
+    else:
+        speech = []
+    out = {"criterion": "1.2.2", "speech_seconds": round(sum(e - s for s, e in speech), 2)}
+    if not speech:
+        out.update(passed=True, note="no speech detected: nothing to caption")
+        return out
+    cues, source = find_captions(video, a.captions, info)
+    out["source"] = source
+    problems = []
+    if not cues:
+        problems.append("speech found but no captions (no file and no embedded stream)")
+    else:
+        spans = mqa.merge(cues)
+        total_speech = sum(e - s for s, e in speech)
+        covered = mqa.overlap(mqa.merge(speech), spans)
+        out["coverage"] = round(covered / total_speech, 3)
+        if cues[0][0] > speech[0][0] + a.lead:
+            problems.append("first cue starts %.1fs after speech starts" % (cues[0][0] - speech[0][0]))
+        if max(e for _, e in cues) < speech[-1][1] - a.lead:
+            problems.append("last cue ends %.1fs before speech ends" % (speech[-1][1] - max(e for _, e in cues)))
+        if out["coverage"] < a.min_coverage:
+            problems.append("cues cover %.0f%% of speech, below %.0f%%" % (out["coverage"] * 100, a.min_coverage * 100))
+    out.update(passed=not problems, problems=problems)
+    return out
+
+
+def check_flashes(video, a):
+    gw, gh = (int(x) for x in a.grid.split("x"))
+    n = gw * gh
+    det = FlashDetector(n)
+    cmd = ["ffmpeg", "-nostdin", "-v", "error", "-i", video, "-an", "-vf", "fps=%s,scale=%d:%d:flags=area,format=gray" % (a.fps, gw, gh),
+           "-f", "rawvideo", "-pix_fmt", "gray", "-"]
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE)
+    i = 0
+    while True:
+        buf = p.stdout.read(n)
+        if len(buf) < n:
+            break
+        det.feed(i / float(a.fps), [luminance(b) for b in buf])
+        i += 1
+    p.wait()
+    res = det.result()
+    res.update(criterion="2.3.1", frames=i)
+    if i == 0:
+        res.update(passed=False, note="no video frames could be decoded")
+    return res
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="video-a11y-check", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("video")
+    ap.add_argument("--captions")
+    ap.add_argument("--speech")
+    ap.add_argument("--min-coverage", type=float, default=0.7)
+    ap.add_argument("--lead", type=float, default=1.0)
+    ap.add_argument("--fps", type=int, default=30)
+    ap.add_argument("--grid", default="32x18")
+    ap.add_argument("--skip-captions", action="store_true")
+    ap.add_argument("--skip-flash", action="store_true")
+    ap.add_argument("--json", action="store_true")
+    a = ap.parse_args(argv)
+    mqa.need("ffmpeg")
+    info = mqa.probe(a.video)
+    results = []
+    if not a.skip_captions:
+        results.append(check_captions(a.video, info, a))
+    if not a.skip_flash and any(s.get("codec_type") == "video" for s in info.get("streams", [])):
+        results.append(check_flashes(a.video, a))
+    ok = all(r["passed"] for r in results)
+    if a.json:
+        print(json.dumps({"passed": ok, "checks": results}, indent=2))
+    else:
+        for r in results:
+            print("%s %s %s" % ("PASS" if r["passed"] else "FAIL", r["criterion"], "; ".join(r.get("problems", [])) or r.get("note", "") or
+                                ("worst flashing area %.0f%% at %ss" % (r["worst_area"] * 100, r["at_seconds"]) if "worst_area" in r else "")))
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
