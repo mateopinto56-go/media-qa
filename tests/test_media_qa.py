@@ -102,6 +102,12 @@ class VideoCli(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertTrue(json.loads(r.stdout)["passed"])
 
+    def test_steady_video_text_output_has_no_none(self):
+        r = tool("video-a11y-check", self.steady, "--skip-captions")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("PASS 2.3.1 no flashing detected", r.stdout)
+        self.assertNotIn("None", r.stdout)
+
     def test_speech_without_captions_fails(self):
         r = tool("video-a11y-check", self.speech, "--skip-flash")
         self.assertEqual(r.returncode, 1); self.assertIn("no captions", r.stdout)
