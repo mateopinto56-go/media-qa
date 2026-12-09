@@ -91,12 +91,22 @@ def check_flashes(video, a):
     return res
 
 
+def fraction(text):
+    try:
+        v = float(text)
+    except ValueError:
+        v = -1.0
+    if not 0.0 <= v <= 1.0:
+        raise argparse.ArgumentTypeError("%r is not a fraction between 0 and 1 (use 0.7 for 70%%)" % text)
+    return v
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="video-a11y-check", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("video")
     ap.add_argument("--captions")
     ap.add_argument("--speech")
-    ap.add_argument("--min-coverage", type=float, default=0.7)
+    ap.add_argument("--min-coverage", type=fraction, default=0.7)
     ap.add_argument("--lead", type=float, default=1.0)
     ap.add_argument("--fps", type=int, default=30)
     ap.add_argument("--grid", default="32x18")
