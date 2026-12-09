@@ -144,6 +144,11 @@ class AudioCli(unittest.TestCase):
         self.assertLess(abs(self.lufs(out) + 16), 1.0)
         self.assertEqual(tool("audio-loudness", "check", out, "--lufs", "-16", "--tolerance", "1").returncode, 0)
 
+    def test_negative_tolerance_is_usage_error(self):
+        r = tool("audio-loudness", "check", self.loud, "--tolerance", "-1")
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertEqual(r.stdout, "")
+
     def test_true_peak_limit_is_reported(self):
         r = tool("audio-loudness", "check", self.loud, "--lufs", "-9", "--tolerance", "20", "--max-true-peak", "-40")
         self.assertEqual(r.returncode, 1); self.assertIn("true peak", r.stdout)

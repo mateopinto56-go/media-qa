@@ -53,12 +53,22 @@ def mix(voice, music, dst, music_db, lufs, tp):
         raise SystemExit("error: ffmpeg failed: %s" % r.stderr.strip()[-300:])
 
 
+def non_negative(text):
+    try:
+        v = float(text)
+    except ValueError:
+        v = -1.0
+    if not v >= 0.0:
+        raise argparse.ArgumentTypeError("%r is not a number >= 0" % text)
+    return v
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="audio-loudness", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sp = ap.add_subparsers(dest="cmd", required=True)
     s = sp.add_parser("measure"); s.add_argument("file"); s.add_argument("--json", action="store_true")
     s = sp.add_parser("check"); s.add_argument("file"); s.add_argument("--lufs", type=float, default=-14.0)
-    s.add_argument("--tolerance", type=float, default=1.0); s.add_argument("--max-true-peak", type=float, default=-1.0)
+    s.add_argument("--tolerance", type=non_negative, default=1.0); s.add_argument("--max-true-peak", type=float, default=-1.0)
     s = sp.add_parser("normalize"); s.add_argument("input"); s.add_argument("output")
     s.add_argument("--lufs", type=float, default=-14.0); s.add_argument("--true-peak", type=float, default=-1.5); s.add_argument("--lra", type=float, default=11.0)
     s = sp.add_parser("mix"); s.add_argument("voice"); s.add_argument("music"); s.add_argument("output")
