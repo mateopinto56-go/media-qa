@@ -148,6 +148,22 @@ class AudioCli(unittest.TestCase):
         r = tool("audio-loudness", "check", self.loud, "--lufs", "-9", "--tolerance", "20", "--max-true-peak", "-40")
         self.assertEqual(r.returncode, 1); self.assertIn("true peak", r.stdout)
 
+    def rate(self, path):
+        r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=sample_rate", "-of", "csv=p=0", str(path)],
+                           capture_output=True, text=True)
+        return int(r.stdout.strip())
+
+    def test_normalize_keeps_sample_rate(self):
+        out = TMP / "rate.wav"
+        self.assertEqual(tool("audio-loudness", "normalize", self.quiet, out).returncode, 0)
+        self.assertEqual(self.rate(self.quiet), 48000)
+        self.assertEqual(self.rate(out), 48000)
+
+    def test_mix_keeps_voice_sample_rate(self):
+        out = TMP / "mixrate.wav"
+        self.assertEqual(tool("audio-loudness", "mix", self.loud, self.quiet, out).returncode, 0)
+        self.assertEqual(self.rate(out), 48000)
+
     def test_mix_ducks_and_normalizes(self):
         out = TMP / "mix.wav"
         r = tool("audio-loudness", "mix", self.loud, self.quiet, out, "--lufs", "-16")
