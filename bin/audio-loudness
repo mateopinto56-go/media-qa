@@ -11,9 +11,11 @@ music with a sidechain compressor keyed by the voice, sums both, and normalizes 
 Exit codes: 0 ok, 1 check failed, 2 error.
 """
 import sys; sys.dont_write_bytecode = True
-import argparse, json, os, re, sys, tempfile
+import argparse, json, math, os, re, sys, tempfile
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "lib"))
 import mqa  # noqa: E402
+
+SILENT = "silent (no measurable loudness)"
 
 
 def measure(path, extra_filter=None, filter_complex=None, extra_inputs=()):
@@ -67,15 +69,29 @@ def main(argv=None):
     mqa.need("ffmpeg")
     if a.cmd == "measure":
         m = {k: v for k, v in measure(a.file).items() if not k.startswith("_")}
-        print(json.dumps(m) if a.json else "LUFS %.1f  true peak %.1f dBTP  LRA %.1f" % (m["lufs"], m["true_peak_db"], m["lra"]))
+        silent = not math.isfinite(m["lufs"])
+        if a.json:
+            # A silent file measures as -inf, which json.dumps writes as the
+            # -Infinity token: valid for Python, not valid JSON. Emit null and
+            # refuse to write a non-finite number at all.
+            out = {k: (v if math.isfinite(v) else None) for k, v in m.items()}
+            out["silent"] = silent
+            print(json.dumps(out, allow_nan=False))
+        elif silent:
+            print("LUFS %s" % SILENT)
+        else:
+            print("LUFS %.1f  true peak %.1f dBTP  LRA %.1f" % (m["lufs"], m["true_peak_db"], m["lra"]))
         return 0
     if a.cmd == "check":
         m = measure(a.file)
         problems = []
-        if abs(m["lufs"] - a.lufs) > a.tolerance:
-            problems.append("loudness %.1f LUFS is outside %.1f +/- %.1f" % (m["lufs"], a.lufs, a.tolerance))
-        if m["true_peak_db"] > a.max_true_peak:
-            problems.append("true peak %.1f dBTP is above %.1f" % (m["true_peak_db"], a.max_true_peak))
+        if not math.isfinite(m["lufs"]) or not math.isfinite(m["true_peak_db"]):
+            problems.append(SILENT)
+        else:
+            if abs(m["lufs"] - a.lufs) > a.tolerance:
+                problems.append("loudness %.1f LUFS is outside %.1f +/- %.1f" % (m["lufs"], a.lufs, a.tolerance))
+            if m["true_peak_db"] > a.max_true_peak:
+                problems.append("true peak %.1f dBTP is above %.1f" % (m["true_peak_db"], a.max_true_peak))
         print("FAIL " + "; ".join(problems) if problems else "PASS %.1f LUFS, %.1f dBTP" % (m["lufs"], m["true_peak_db"]))
         return 1 if problems else 0
     if a.cmd == "normalize":
