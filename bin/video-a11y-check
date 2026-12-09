@@ -91,13 +91,22 @@ def check_flashes(video, a):
     return res
 
 
+def lead_seconds(value):
+    """--lead is a tolerance in seconds: a negative value is nonsense and would
+    invert the caption timing checks, so reject it as bad input."""
+    seconds = float(value)
+    if seconds < 0:
+        raise argparse.ArgumentTypeError("lead must not be negative")
+    return seconds
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="video-a11y-check", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("video")
     ap.add_argument("--captions")
     ap.add_argument("--speech")
     ap.add_argument("--min-coverage", type=float, default=0.7)
-    ap.add_argument("--lead", type=float, default=1.0)
+    ap.add_argument("--lead", type=lead_seconds, default=1.0)
     ap.add_argument("--fps", type=int, default=30)
     ap.add_argument("--grid", default="32x18")
     ap.add_argument("--skip-captions", action="store_true")
