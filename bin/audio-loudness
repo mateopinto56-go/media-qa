@@ -17,6 +17,8 @@ import mqa  # noqa: E402
 
 
 def measure(path, extra_filter=None, filter_complex=None, extra_inputs=()):
+    if not any(s.get("codec_type") == "audio" for s in mqa.probe(path).get("streams", [])):
+        raise SystemExit("error: %s has no audio stream" % path)
     f = "loudnorm=I=-23:TP=-2:LRA=11:print_format=json"
     if filter_complex:
         cmd = ["ffmpeg", "-nostdin", "-hide_banner", "-i", path, *extra_inputs, "-filter_complex", filter_complex + ",%s" % f, "-f", "null", "-"]
