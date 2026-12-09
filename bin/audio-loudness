@@ -31,6 +31,13 @@ def measure(path, extra_filter=None, filter_complex=None, extra_inputs=()):
             "_offset": float(j["target_offset"])}
 
 
+def sample_rate(path):
+    for s in mqa.probe(path).get("streams", []):
+        if s.get("codec_type") == "audio" and s.get("sample_rate"):
+            return str(s["sample_rate"])
+    return "48000"
+
+
 def loudnorm_filter(m, lufs, tp, lra):
     return ("loudnorm=I=%s:TP=%s:LRA=%s:measured_I=%s:measured_TP=%s:measured_LRA=%s:measured_thresh=%s:offset=%s:linear=true"
             % (lufs, tp, lra, m["lufs"], m["true_peak_db"], m["lra"], m["threshold"], m["_offset"]))
@@ -38,7 +45,7 @@ def loudnorm_filter(m, lufs, tp, lra):
 
 def normalize(src, dst, lufs, tp, lra):
     m = measure(src)
-    r = mqa.run(["ffmpeg", "-nostdin", "-y", "-hide_banner", "-i", src, "-vn", "-af", loudnorm_filter(m, lufs, tp, lra), dst])
+    r = mqa.run(["ffmpeg", "-nostdin", "-y", "-hide_banner", "-i", src, "-vn", "-af", loudnorm_filter(m, lufs, tp, lra), "-ar", sample_rate(src), dst])
     if r.returncode:
         raise SystemExit("error: ffmpeg failed: %s" % r.stderr.strip()[-300:])
 
@@ -48,7 +55,7 @@ def mix(voice, music, dst, music_db, lufs, tp):
              "[d][v2]amix=inputs=2:normalize=0:duration=longest" % music_db)
     m = measure(voice, filter_complex=graph, extra_inputs=("-i", music))
     full = graph + "," + loudnorm_filter(m, lufs, tp, 11)
-    r = mqa.run(["ffmpeg", "-nostdin", "-y", "-hide_banner", "-i", voice, "-i", music, "-filter_complex", full, dst])
+    r = mqa.run(["ffmpeg", "-nostdin", "-y", "-hide_banner", "-i", voice, "-i", music, "-filter_complex", full, "-ar", sample_rate(voice), dst])
     if r.returncode:
         raise SystemExit("error: ffmpeg failed: %s" % r.stderr.strip()[-300:])
 
