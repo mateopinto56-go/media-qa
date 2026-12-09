@@ -116,6 +116,11 @@ class VideoCli(unittest.TestCase):
         r = tool("video-a11y-check", self.steady, "--skip-flash", "--json")
         self.assertIn("no speech", json.loads(r.stdout)["checks"][0]["note"])
 
+    def test_min_coverage_must_be_a_fraction(self):
+        for bad in ("70", "-0.1", "abc"):
+            r = tool("video-a11y-check", self.speech, "--min-coverage", bad, "--skip-flash")
+            self.assertEqual(r.returncode, 2, bad + r.stdout + r.stderr)
+
     def test_unreadable_file_is_error_exit(self):
         bad = TMP / "bad.mp4"; bad.write_text("not a video")
         self.assertNotEqual(tool("video-a11y-check", bad).returncode, 0)
