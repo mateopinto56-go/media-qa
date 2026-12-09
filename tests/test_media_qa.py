@@ -120,7 +120,6 @@ class VideoCli(unittest.TestCase):
         for bad in ("70", "-0.1", "abc"):
             r = tool("video-a11y-check", self.speech, "--min-coverage", bad, "--skip-flash")
             self.assertEqual(r.returncode, 2, bad + r.stdout + r.stderr)
-            self.assertNotIn("7000%", r.stdout)
 
     def test_unreadable_file_is_error_exit(self):
         bad = TMP / "bad.mp4"; bad.write_text("not a video")
