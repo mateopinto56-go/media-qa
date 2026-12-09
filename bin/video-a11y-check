@@ -53,7 +53,7 @@ def check_captions(video, info, a):
     out["source"] = source
     problems = []
     if not cues:
-        problems.append("speech found but no captions (no file and no embedded stream)")
+        problems.append("speech found but no cues in %s" % source if source else "speech found but no captions (no file and no embedded stream)")
     else:
         spans = mqa.merge(cues)
         total_speech = sum(e - s for s, e in speech)

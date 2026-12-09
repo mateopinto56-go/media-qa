@@ -106,6 +106,14 @@ class VideoCli(unittest.TestCase):
         r = tool("video-a11y-check", self.speech, "--captions", srt, "--skip-flash")
         self.assertEqual(r.returncode, 1); self.assertIn("first cue", r.stdout)
 
+    def test_captions_file_without_cues_is_named(self):
+        srt = TMP / "nocues.srt"
+        srt.write_text("this file has no timing lines\n")
+        r = tool("video-a11y-check", self.speech, "--captions", srt, "--skip-flash")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("no cues in %s" % srt, r.stdout)
+        self.assertNotIn("no file", r.stdout)
+
     def test_sibling_srt_is_found(self):
         d = TMP / "sib"; d.mkdir(exist_ok=True)
         v = d / "clip.mp4"; shutil.copy(self.speech, v)
