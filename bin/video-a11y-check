@@ -104,6 +104,8 @@ def main(argv=None):
     ap.add_argument("--skip-flash", action="store_true")
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
+    if a.skip_captions and a.skip_flash:
+        ap.error("--skip-captions and --skip-flash together leave nothing to check")
     mqa.need("ffmpeg")
     info = mqa.probe(a.video)
     results = []

@@ -116,6 +116,11 @@ class VideoCli(unittest.TestCase):
         r = tool("video-a11y-check", self.steady, "--skip-flash", "--json")
         self.assertIn("no speech", json.loads(r.stdout)["checks"][0]["note"])
 
+    def test_skipping_every_check_is_usage_error(self):
+        r = tool("video-a11y-check", self.steady, "--skip-captions", "--skip-flash")
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertEqual(r.stdout, "")
+
     def test_unreadable_file_is_error_exit(self):
         bad = TMP / "bad.mp4"; bad.write_text("not a video")
         self.assertNotEqual(tool("video-a11y-check", bad).returncode, 0)
