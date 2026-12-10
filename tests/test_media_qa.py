@@ -110,10 +110,7 @@ class VideoCli(unittest.TestCase):
 
     def test_caption_result_does_not_claim_a_flash_check(self):
         srt = TMP / "good2.srt"
-        srt.write_text("1
-00:00:00,100 --> 00:00:02,000
-Spoken words
-")
+        srt.write_text("1\n00:00:00,100 --> 00:00:02,000\nSpoken words\n")
         r = tool("video-a11y-check", self.speech, "--captions", srt, "--skip-flash")
         self.assertNotIn("flashing", r.stdout)
 
