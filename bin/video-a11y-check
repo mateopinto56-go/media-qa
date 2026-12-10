@@ -58,13 +58,14 @@ def check_captions(video, info, a):
         spans = mqa.merge(cues)
         total_speech = sum(e - s for s, e in speech)
         covered = mqa.overlap(mqa.merge(speech), spans)
-        out["coverage"] = round(covered / total_speech, 3)
+        coverage = covered / total_speech
+        out["coverage"] = round(coverage, 3)
         if cues[0][0] > speech[0][0] + a.lead:
             problems.append("first cue starts %.1fs after speech starts" % (cues[0][0] - speech[0][0]))
         if max(e for _, e in cues) < speech[-1][1] - a.lead:
             problems.append("last cue ends %.1fs before speech ends" % (speech[-1][1] - max(e for _, e in cues)))
-        if out["coverage"] < a.min_coverage:
-            problems.append("cues cover %.0f%% of speech, below %.0f%%" % (out["coverage"] * 100, a.min_coverage * 100))
+        if coverage < a.min_coverage:
+            problems.append("cues cover %.0f%% of speech, below %.0f%%" % (coverage * 100, a.min_coverage * 100))
     out.update(passed=not problems, problems=problems)
     return out
 

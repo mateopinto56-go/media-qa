@@ -132,6 +132,16 @@ class VideoCli(unittest.TestCase):
         (d / "clip.srt").write_text("1\n00:00:00,000 --> 00:00:02,100\nWords\n")
         self.assertEqual(tool("video-a11y-check", v, "--skip-flash").returncode, 0)
 
+    def test_coverage_just_below_threshold_fails(self):
+        # Two cues covering (3.498 + 3.498) = 6.996 s of 10 s of speech: 69.96 % coverage,
+        # which is below the default 70 % minimum. It must fail even though the rounded
+        # 3-decimal value rounds up to 0.7.
+        srt = TMP / "coverage.srt"
+        srt.write_text("1\n00:00:00,000 --> 00:00:03,498\nOne\n\n2\n00:00:06,502 --> 00:00:10,000\nTwo\n")
+        r = tool("video-a11y-check", self.speech, "--speech", "0:10", "--captions", srt, "--skip-flash", "--json")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("below 70%", r.stdout)
+
     def test_silent_video_needs_no_captions(self):
         r = tool("video-a11y-check", self.steady, "--skip-flash", "--json")
         self.assertIn("no speech", json.loads(r.stdout)["checks"][0]["note"])
