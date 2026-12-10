@@ -32,6 +32,18 @@ class Cues(unittest.TestCase):
         self.assertEqual(mqa.overlap([(0, 4)], [(1, 2), (3, 6)]), 2.0)
 
 
+class CliValidation(unittest.TestCase):
+    def test_negative_lead_is_rejected(self):
+        # A negative lead is nonsense: with --lead -1 the caption timing checks
+        # are inverted and a cue that starts 0.1s after speech is reported as
+        # "first cue starts 0.1s after speech starts". It must be rejected as
+        # bad input, not silently accepted. The option is validated before the
+        # media is read, so a missing file is never opened here.
+        r = tool("video-a11y-check", "whatever.mp4", "--lead", "-1")
+        self.assertIn("lead", r.stderr.lower(), r.stdout + r.stderr)
+        self.assertNotIn("cannot read", r.stderr.lower(), r.stdout + r.stderr)
+
+
 class FlashLogic(unittest.TestCase):
     def run_series(self, values, fps=30, blocks=4, hot_blocks=4, **kw):
         det = FlashDetector(blocks, **kw)
