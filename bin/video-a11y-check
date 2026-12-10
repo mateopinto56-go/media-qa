@@ -128,7 +128,7 @@ def main(argv=None):
     else:
         for r in results:
             print("%s %s %s" % ("PASS" if r["passed"] else "FAIL", r["criterion"], "; ".join(r.get("problems", [])) or r.get("note", "") or
-                                ("no flashing detected" if r.get("at_seconds") is None else "worst flashing area %.0f%% at %ss" % (r["worst_area"] * 100, r["at_seconds"]) if "worst_area" in r else "")))
+                                ("" if "worst_area" not in r else "no flashing detected" if r["at_seconds"] is None else "worst flashing area %.0f%% at %ss" % (r["worst_area"] * 100, r["at_seconds"]))))
     return 0 if ok else 1
 
 
