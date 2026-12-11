@@ -53,3 +53,7 @@ Las pruebas de lógica pura siempre se ejecutan; las que generan medios con `ffm
 ## Licencia
 
 MIT, ver [LICENSE](LICENSE).
+
+---
+
+¿Lo quieres montado en tu equipo o negocio? → [Lo instalamos por ti](https://github.com/mateopinto56-go/agent-ops-toolkit/blob/main/docs/lo-instalamos.md?utm_source=github&utm_medium=readme&utm_campaign=media-qa)
