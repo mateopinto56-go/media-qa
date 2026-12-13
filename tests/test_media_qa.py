@@ -16,8 +16,8 @@ def ff(*args):
     return r
 
 
-def tool(name, *args):
-    return subprocess.run([sys.executable, str(ROOT / "bin" / name), *map(str, args)], capture_output=True, text=True)
+def tool(name, *args, **kw):
+    return subprocess.run([sys.executable, str(ROOT / "bin" / name), *map(str, args)], capture_output=True, text=True, **kw)
 
 
 class Cues(unittest.TestCase):
@@ -171,6 +171,15 @@ class VideoCli(unittest.TestCase):
             self.assertEqual(r.returncode, 2, bad + r.stdout + r.stderr)
             self.assertNotIn("Traceback", r.stderr, bad)
         r = tool("video-a11y-check", self.speech, "--speech", "0:2", "--captions", srt, "--skip-flash")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_grid_and_fps_must_be_positive(self):
+        # timeout: --grid 0x0 used to loop forever, so a regression must fail, not hang the suite
+        for opt, bad in (("--grid", "32"), ("--grid", "axb"), ("--grid", "0x0"), ("--grid", "32x-1"), ("--grid", "5000x5000"), ("--fps", "0"), ("--fps", "-5")):
+            r = tool("video-a11y-check", self.steady, "--skip-captions", opt, bad, timeout=20)
+            self.assertEqual(r.returncode, 2, bad + r.stdout + r.stderr)
+            self.assertNotIn("Traceback", r.stderr, bad)
+        r = tool("video-a11y-check", self.steady, "--skip-captions", "--grid", "16x9", "--fps", "10")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
     def test_skipping_every_check_is_usage_error(self):
