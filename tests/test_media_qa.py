@@ -170,7 +170,14 @@ class VideoCli(unittest.TestCase):
 
     def test_unreadable_file_is_error_exit(self):
         bad = TMP / "bad.mp4"; bad.write_text("not a video")
-        self.assertNotEqual(tool("video-a11y-check", bad).returncode, 0)
+        r = tool("video-a11y-check", bad)
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("cannot read", r.stderr)
+
+    def test_missing_video_is_error_exit(self):
+        r = tool("video-a11y-check", TMP / "nope.mp4")
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
 
 
 @unittest.skipUnless(HAVE_FFMPEG, "ffmpeg not installed")
@@ -204,6 +211,16 @@ class AudioCli(unittest.TestCase):
             self.assertNotEqual(r.returncode, 0)
             self.assertIn("silentvideo.mp4 has no audio stream", r.stderr)
             self.assertNotIn("does not contain any stream", r.stderr)
+
+    def test_missing_file_is_error_exit(self):
+        r = tool("audio-loudness", "measure", TMP / "nope.wav")
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("cannot read", r.stderr)
+
+    def test_unwritable_output_is_error_exit(self):
+        r = tool("audio-loudness", "normalize", self.quiet, TMP / "nodir" / "out.wav")
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("ffmpeg failed", r.stderr)
 
     def test_negative_tolerance_is_usage_error(self):
         r = tool("audio-loudness", "check", self.loud, "--tolerance", "-1")

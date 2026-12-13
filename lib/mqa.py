@@ -1,12 +1,18 @@
 """Shared helpers: run ffmpeg/ffprobe, parse subtitles, detect speech."""
-import json, re, shutil, subprocess
+import json, re, shutil, subprocess, sys
 
 SRT_TIME = re.compile(r"(?:(\d+):)?(\d{1,2}):(\d{2})[.,](\d{1,3})\s*-->\s*(?:(\d+):)?(\d{1,2}):(\d{2})[.,](\d{1,3})")
 
 
+def die(message):
+    """Print message on stderr and exit 2, the documented code for errors (1 means a check failed)."""
+    print(message, file=sys.stderr)
+    raise SystemExit(2)
+
+
 def need(tool):
     if not shutil.which(tool):
-        raise SystemExit("error: %s is not installed or not on PATH" % tool)
+        die("error: %s is not installed or not on PATH" % tool)
 
 
 def run(cmd, **kw):
@@ -17,7 +23,7 @@ def probe(path):
     need("ffprobe")
     r = run(["ffprobe", "-v", "error", "-show_format", "-show_streams", "-of", "json", path])
     if r.returncode != 0:
-        raise SystemExit("error: cannot read %s: %s" % (path, r.stderr.strip()[:200]))
+        die("error: cannot read %s: %s" % (path, r.stderr.strip()[:200]))
     return json.loads(r.stdout)
 
 

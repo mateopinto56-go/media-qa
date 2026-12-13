@@ -18,7 +18,7 @@ import mqa  # noqa: E402
 
 def measure(path, extra_filter=None, filter_complex=None, extra_inputs=()):
     if not any(s.get("codec_type") == "audio" for s in mqa.probe(path).get("streams", [])):
-        raise SystemExit("error: %s has no audio stream" % path)
+        mqa.die("error: %s has no audio stream" % path)
     f = "loudnorm=I=-23:TP=-2:LRA=11:print_format=json"
     if filter_complex:
         cmd = ["ffmpeg", "-nostdin", "-hide_banner", "-i", path, *extra_inputs, "-filter_complex", filter_complex + ",%s" % f, "-f", "null", "-"]
@@ -27,7 +27,7 @@ def measure(path, extra_filter=None, filter_complex=None, extra_inputs=()):
     r = mqa.run(cmd)
     m = re.search(r"\{[^{}]*\"input_i\"[^{}]*\}", r.stderr, re.S)
     if not m:
-        raise SystemExit("error: could not measure loudness: %s" % r.stderr.strip()[-300:])
+        mqa.die("error: could not measure loudness: %s" % r.stderr.strip()[-300:])
     j = json.loads(m.group(0))
     return {"lufs": float(j["input_i"]), "true_peak_db": float(j["input_tp"]), "lra": float(j["input_lra"]), "threshold": float(j["input_thresh"]),
             "_offset": float(j["target_offset"])}
@@ -49,7 +49,7 @@ def normalize(src, dst, lufs, tp, lra):
     m = measure(src)
     r = mqa.run(["ffmpeg", "-nostdin", "-y", "-hide_banner", "-i", src, "-vn", "-af", loudnorm_filter(m, lufs, tp, lra), "-ar", sample_rate(src), dst])
     if r.returncode:
-        raise SystemExit("error: ffmpeg failed: %s" % r.stderr.strip()[-300:])
+        mqa.die("error: ffmpeg failed: %s" % r.stderr.strip()[-300:])
 
 
 def mix(voice, music, dst, music_db, lufs, tp):
@@ -59,7 +59,7 @@ def mix(voice, music, dst, music_db, lufs, tp):
     full = graph + "," + loudnorm_filter(m, lufs, tp, 11)
     r = mqa.run(["ffmpeg", "-nostdin", "-y", "-hide_banner", "-i", voice, "-i", music, "-filter_complex", full, "-ar", sample_rate(voice), dst])
     if r.returncode:
-        raise SystemExit("error: ffmpeg failed: %s" % r.stderr.strip()[-300:])
+        mqa.die("error: ffmpeg failed: %s" % r.stderr.strip()[-300:])
 
 
 def non_negative(text):
