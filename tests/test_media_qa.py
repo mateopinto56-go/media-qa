@@ -163,6 +163,16 @@ class VideoCli(unittest.TestCase):
             r = tool("video-a11y-check", self.speech, "--min-coverage", bad, "--skip-flash")
             self.assertEqual(r.returncode, 2, bad + r.stdout + r.stderr)
 
+    def test_speech_must_be_start_before_end(self):
+        srt = TMP / "good3.srt"
+        srt.write_text("1\n00:00:00,100 --> 00:00:02,000\nSpoken words\n")
+        for bad in ("abc", "5", "0:01:07", "2:2", "6:1", "-1:2"):
+            r = tool("video-a11y-check", self.speech, "--speech", bad, "--captions", srt, "--skip-flash")
+            self.assertEqual(r.returncode, 2, bad + r.stdout + r.stderr)
+            self.assertNotIn("Traceback", r.stderr, bad)
+        r = tool("video-a11y-check", self.speech, "--speech", "0:2", "--captions", srt, "--skip-flash")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
     def test_skipping_every_check_is_usage_error(self):
         r = tool("video-a11y-check", self.steady, "--skip-captions", "--skip-flash")
         self.assertEqual(r.returncode, 2, r.stdout + r.stderr)

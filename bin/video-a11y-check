@@ -39,8 +39,7 @@ def find_captions(video, explicit, info):
 def check_captions(video, info, a):
     total = mqa.duration(info)
     if a.speech:
-        s, e = a.speech.split(":")
-        speech = [(float(s), float(e))]
+        speech = [a.speech]
     elif any(st.get("codec_type") == "audio" for st in info.get("streams", [])):
         speech = mqa.speech_ranges(video, total)
     else:
@@ -102,6 +101,17 @@ def fraction(text):
     return v
 
 
+def speech_range(text):
+    """--speech START:END in seconds, with 0 <= START < END."""
+    try:
+        s, e = (float(x) for x in text.split(":"))
+    except ValueError:
+        s = e = -1.0
+    if not 0.0 <= s < e < float("inf"):
+        raise argparse.ArgumentTypeError("%r is not START:END in seconds with 0 <= START < END (for example 0:12.5)" % text)
+    return s, e
+
+
 def lead_seconds(value):
     """--lead is a tolerance in seconds: a negative value is nonsense and would
     invert the caption timing checks, so reject it as bad input."""
@@ -115,7 +125,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog="video-a11y-check", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("video")
     ap.add_argument("--captions")
-    ap.add_argument("--speech")
+    ap.add_argument("--speech", type=speech_range, metavar="START:END", help="speech span in seconds, for example 0:12.5")
     ap.add_argument("--min-coverage", type=fraction, default=0.7)
     ap.add_argument("--lead", type=lead_seconds, default=1.0)
     ap.add_argument("--fps", type=int, default=30)
