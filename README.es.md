@@ -18,6 +18,16 @@ export PATH="$PWD/bin:$PATH"
 
 Python 3.8+ y `ffmpeg`/`ffprobe` en el PATH (una compilación con los filtros `loudnorm`, `silencedetect` y `sidechaincompress`, que es lo habitual).
 
+## Lo instalamos por ti
+
+¿Prefieres no montarlo tú? Lo hacemos por ti:
+
+- ponemos `video-a11y-check` y `audio-loudness check` en cada exportación de tu flujo de edición o publicación (CI, una carpeta vigilada o un paso antes de subir);
+- elegimos el objetivo de sonoridad, el límite de pico real y el umbral de cobertura de subtítulos para las plataformas donde publicas;
+- lo dejamos probado, documentado y entregado a tu equipo.
+
+Cuéntanos qué usas hoy y te respondemos con alcance y plazo antes de empezar: [Lo instalamos por ti](https://github.com/mateopinto56-go/agent-ops-toolkit/blob/main/docs/lo-instalamos.md?utm_source=github&utm_medium=readme&utm_campaign=media-qa).
+
 ## Ejemplos
 
 ```sh
