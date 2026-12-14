@@ -16,8 +16,8 @@ def ff(*args):
     return r
 
 
-def tool(name, *args):
-    return subprocess.run([sys.executable, str(ROOT / "bin" / name), *map(str, args)], capture_output=True, text=True)
+def tool(name, *args, **kw):
+    return subprocess.run([sys.executable, str(ROOT / "bin" / name), *map(str, args)], capture_output=True, text=True, **kw)
 
 
 class Cues(unittest.TestCase):
@@ -163,6 +163,25 @@ class VideoCli(unittest.TestCase):
             r = tool("video-a11y-check", self.speech, "--min-coverage", bad, "--skip-flash")
             self.assertEqual(r.returncode, 2, bad + r.stdout + r.stderr)
 
+    def test_speech_must_be_start_before_end(self):
+        srt = TMP / "good3.srt"
+        srt.write_text("1\n00:00:00,100 --> 00:00:02,000\nSpoken words\n")
+        for bad in ("abc", "5", "0:01:07", "2:2", "6:1", "-1:2"):
+            r = tool("video-a11y-check", self.speech, "--speech", bad, "--captions", srt, "--skip-flash")
+            self.assertEqual(r.returncode, 2, bad + r.stdout + r.stderr)
+            self.assertNotIn("Traceback", r.stderr, bad)
+        r = tool("video-a11y-check", self.speech, "--speech", "0:2", "--captions", srt, "--skip-flash")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_grid_and_fps_must_be_positive(self):
+        # timeout: --grid 0x0 used to loop forever, so a regression must fail, not hang the suite
+        for opt, bad in (("--grid", "32"), ("--grid", "axb"), ("--grid", "0x0"), ("--grid", "32x-1"), ("--grid", "5000x5000"), ("--fps", "0"), ("--fps", "-5")):
+            r = tool("video-a11y-check", self.steady, "--skip-captions", opt, bad, timeout=20)
+            self.assertEqual(r.returncode, 2, bad + r.stdout + r.stderr)
+            self.assertNotIn("Traceback", r.stderr, bad)
+        r = tool("video-a11y-check", self.steady, "--skip-captions", "--grid", "16x9", "--fps", "10")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
     def test_skipping_every_check_is_usage_error(self):
         r = tool("video-a11y-check", self.steady, "--skip-captions", "--skip-flash")
         self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
@@ -170,7 +189,14 @@ class VideoCli(unittest.TestCase):
 
     def test_unreadable_file_is_error_exit(self):
         bad = TMP / "bad.mp4"; bad.write_text("not a video")
-        self.assertNotEqual(tool("video-a11y-check", bad).returncode, 0)
+        r = tool("video-a11y-check", bad)
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("cannot read", r.stderr)
+
+    def test_missing_video_is_error_exit(self):
+        r = tool("video-a11y-check", TMP / "nope.mp4")
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
 
 
 @unittest.skipUnless(HAVE_FFMPEG, "ffmpeg not installed")
@@ -204,6 +230,16 @@ class AudioCli(unittest.TestCase):
             self.assertNotEqual(r.returncode, 0)
             self.assertIn("silentvideo.mp4 has no audio stream", r.stderr)
             self.assertNotIn("does not contain any stream", r.stderr)
+
+    def test_missing_file_is_error_exit(self):
+        r = tool("audio-loudness", "measure", TMP / "nope.wav")
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("cannot read", r.stderr)
+
+    def test_unwritable_output_is_error_exit(self):
+        r = tool("audio-loudness", "normalize", self.quiet, TMP / "nodir" / "out.wav")
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("ffmpeg failed", r.stderr)
 
     def test_negative_tolerance_is_usage_error(self):
         r = tool("audio-loudness", "check", self.loud, "--tolerance", "-1")
