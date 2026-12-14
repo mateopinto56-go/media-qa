@@ -304,6 +304,17 @@ class AudioCli(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertLess(abs(self.lufs(out) + 16), 1.5)
 
+    def test_check_still_applies_the_true_peak_limit_without_loudness(self):
+        # Shorter than the 400 ms gating block, so there is no integrated
+        # loudness, but the burst has a finite true peak that is over the limit.
+        burst = TMP / "burst.wav"
+        ff("-f", "lavfi", "-i", "sine=f=440:d=0.2", "-ar", "48000", burst)
+        r = tool("audio-loudness", "check", burst, "--max-true-peak", "-40")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("silent (no measurable loudness)", r.stdout)
+        self.assertIn("true peak", r.stdout)
+        self.assertIn("-40.0", r.stdout)
+        self.assertNotIn("-inf", r.stdout)
 
 
 @unittest.skipUnless(HAVE_FFMPEG, "ffmpeg not installed")
