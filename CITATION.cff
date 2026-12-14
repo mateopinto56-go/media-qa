@@ -2,9 +2,6 @@ cff-version: 1.2.0
 message: "If you use this software, please cite it as below."
 type: software
 title: "media-qa"
-abstract: >-
-  Two dependency-free command-line quality checks for video and audio, built
-  on ffmpeg and ffprobe.
 authors:
   - family-names: "Pinto"
     given-names: "Mateo"
