@@ -106,13 +106,19 @@ def main(argv=None):
     if a.cmd == "check":
         m = measure(a.file)
         problems = []
-        if not math.isfinite(m["lufs"]) or not math.isfinite(m["true_peak_db"]):
+        # Loudness and true peak are measured over different windows: a clip
+        # shorter than the 400 ms gating block has no integrated loudness at
+        # all, yet its true peak is still a real number, so the peak is checked
+        # on its own rather than only when loudness could be measured.
+        if not math.isfinite(m["lufs"]):
             problems.append(SILENT)
-        else:
-            if abs(m["lufs"] - a.lufs) > a.tolerance:
-                problems.append("loudness %.1f LUFS is outside %.1f +/- %.1f" % (m["lufs"], a.lufs, a.tolerance))
-            if m["true_peak_db"] > a.max_true_peak:
-                problems.append("true peak %.1f dBTP is above %.1f" % (m["true_peak_db"], a.max_true_peak))
+        elif abs(m["lufs"] - a.lufs) > a.tolerance:
+            problems.append("loudness %.1f LUFS is outside %.1f +/- %.1f" % (m["lufs"], a.lufs, a.tolerance))
+        if not math.isfinite(m["true_peak_db"]):
+            if SILENT not in problems:
+                problems.append(SILENT)
+        elif m["true_peak_db"] > a.max_true_peak:
+            problems.append("true peak %.1f dBTP is above %.1f" % (m["true_peak_db"], a.max_true_peak))
         print("FAIL " + "; ".join(problems) if problems else "PASS %.1f LUFS, %.1f dBTP" % (m["lufs"], m["true_peak_db"]))
         return 1 if problems else 0
     if a.cmd == "normalize":
