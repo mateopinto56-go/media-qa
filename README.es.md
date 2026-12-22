@@ -21,15 +21,17 @@ Python 3.8+ y `ffmpeg`/`ffprobe` en el PATH (una compilación con los filtros `l
 ## Ejemplos
 
 ```sh
-video-a11y-check talk.mp4                         # usa talk.srt / talk.vtt junto al vídeo o una pista de subtítulos incrustada
+video-a11y-check talk.mp4
 video-a11y-check talk.mp4 --captions subs.vtt --min-coverage 0.8 --json
-video-a11y-check promo.mp4 --skip-captions        # solo destellos
+video-a11y-check promo.mp4 --skip-captions
 
 audio-loudness measure episode.wav
 audio-loudness check episode.wav --lufs -16 --tolerance 1 --max-true-peak -1
 audio-loudness normalize raw.wav episode.wav --lufs -16 --true-peak -1.5
 audio-loudness mix voice.wav music.wav final.wav --music-db -10 --lufs -14
 ```
+
+Sin `--captions`, `video-a11y-check` usa `talk.srt` o `talk.vtt` junto al vídeo, o una pista de subtítulos incrustada. `--skip-captions` revisa solo los destellos.
 
 Los nombres de vídeo, audio y subtítulos (`talk.mp4`, `subs.vtt`, `raw.wav`, `voice.wav`, ...) representan tus propios archivos; el repositorio no trae medios. En `normalize` y `mix` el último nombre es la salida. Una comprobación superada puede imprimir solo `PASS` y el número del criterio (por ejemplo `PASS 1.2.2`).
 

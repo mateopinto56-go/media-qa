@@ -21,15 +21,17 @@ Python 3.8+ and `ffmpeg`/`ffprobe` on the PATH (a build with the `loudnorm`, `si
 ## Examples
 
 ```sh
-video-a11y-check talk.mp4                         # sibling talk.srt / talk.vtt or an embedded subtitle stream is used
+video-a11y-check talk.mp4
 video-a11y-check talk.mp4 --captions subs.vtt --min-coverage 0.8 --json
-video-a11y-check promo.mp4 --skip-captions        # flashes only
+video-a11y-check promo.mp4 --skip-captions
 
 audio-loudness measure episode.wav
 audio-loudness check episode.wav --lufs -16 --tolerance 1 --max-true-peak -1
 audio-loudness normalize raw.wav episode.wav --lufs -16 --true-peak -1.5
 audio-loudness mix voice.wav music.wav final.wav --music-db -10 --lufs -14
 ```
+
+Without `--captions`, `video-a11y-check` uses `talk.srt` or `talk.vtt` next to the video, or an embedded subtitle stream. `--skip-captions` checks flashes only.
 
 The media and caption file names (`talk.mp4`, `subs.vtt`, `raw.wav`, `voice.wav`, ...) stand for your own files; the repository ships no media. In `normalize` and `mix` the last file name is the output. A passing check may print only `PASS` and the criterion number (for example `PASS 1.2.2`).
 
