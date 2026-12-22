@@ -38,6 +38,7 @@ class Transitions:
     def __init__(self, blocks, delta, dark):
         self.delta, self.dark = delta, dark
         self.ref = [None] * blocks
+        self.low, self.high = [None] * blocks, [None] * blocks
         self.dir = [0] * blocks
         self.trans = [[] for _ in range(blocks)]
 
@@ -45,8 +46,12 @@ class Transitions:
         for i, v in enumerate(values):
             r = self.ref[i]
             if r is None:
-                self.ref[i] = v
+                self.ref[i] = self.low[i] = self.high[i] = v
                 continue
+            if not self.dir[i]:
+                # no change yet, so the last extreme may be on either side: take the farthest value seen so far
+                self.low[i], self.high[i] = min(self.low[i], v), max(self.high[i], v)
+                r = self.low[i] if v - self.low[i] > self.high[i] - v else self.high[i]
             d = v - r
             if abs(d) >= self.delta and min(v, r) < self.dark:
                 direction = 1 if d > 0 else -1

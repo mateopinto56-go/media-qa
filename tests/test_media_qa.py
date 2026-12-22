@@ -101,6 +101,24 @@ class FlashLogic(unittest.TestCase):
         series = [0.5 + 0.5 * math.sin(2 * math.pi * 4 * i / 240.0) for i in range(480)]
         self.assertFalse(self.run_series(series, fps=240)["passed"])
 
+    def test_flash_around_the_first_level_is_counted(self):
+        # each side of the flash is less than 0.10 away from the picture it starts from, but 0.17 from the other side
+        self.assertFalse(self.run_series([0.29] * 60 + [0.21, 0.21, 0.38, 0.38] * 15)["passed"])
+
+    def test_soft_wave_around_the_first_level_is_counted(self):
+        series = [0.40 + 0.09 * math.sin(2 * math.pi * 5 * i / 60.0) for i in range(120)]
+        self.assertFalse(self.run_series(series, fps=60)["passed"])
+
+    def test_slow_light_changes_and_three_soft_flashes_pass(self):
+        three = [0.21 if i % 10 < 5 else 0.38 for i in range(90)]
+        wave = [0.40 + 0.09 * math.sin(2 * math.pi * 3 * i / 60.0) for i in range(180)]
+        drift = [0.2 + 0.5 * i / 300.0 for i in range(300)]
+        fade = [0.5 * max(0.0, 1 - i / 20.0) for i in range(60)]
+        weak = [0.29] * 30 + [0.25, 0.25, 0.34, 0.34] * 15  # 0.09 from side to side
+        for name, series, fps in (("three", [0.29] * 60 + three, 30), ("wave", wave, 60), ("drift", drift, 30), ("fade", fade, 30), ("weak", weak, 30)):
+            # times in whole frames, as the tool uses whole microseconds: seconds as fractions would round
+            self.assertTrue(self.run_series(series, fps=1, window=fps)["passed"], name)
+
 
 class FlashArea(unittest.TestCase):
     """WCAG 2.3.1 limits flashing to 25 % of any 10 degree visual field, which its Note 1 estimates as a
@@ -438,6 +456,7 @@ class AudioCli(unittest.TestCase):
         out = TMP / "mixrate.wav"
         self.assertEqual(tool("audio-loudness", "mix", self.loud, self.quiet, out).returncode, 0)
         self.assertEqual(self.rate(out), 48000)
+
     def test_measure_json_is_strict_for_a_silent_file(self):
         r = tool("audio-loudness", "measure", self.silent, "--json")
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -557,6 +576,12 @@ class FlashSampling(unittest.TestCase):
            "select='gte(t,5)+not(mod(n,60))'", "-c:v", "mpeg4", "-q:v", "2", *PASSTHROUGH, video)
         self.check(video, 1)
         self.check(video, 1, "--fps", 11)
+
+    def test_flash_around_the_first_gray(self):
+        # two seconds of still gray, then the whole picture between 0.21 and 0.38 of luminance, 7.5 times per second
+        video = TMP / "around.mkv"
+        ff("-f", "lavfi", "-i", "color=c=gray:s=160x90:r=30:d=4,geq=lum='if(lt(T,2),143,if(lt(mod(N,4),2),124,158))':cb=128:cr=128", "-c:v", "ffv1", video)
+        self.check(video, 1)
 
     def test_three_flashes_per_second_pass_at_any_rate(self):
         for rate in (24, 30, 60):

@@ -4,7 +4,7 @@ Thanks for your interest in improving media-qa. Small, focused changes are the e
 
 ## Requirements
 
-- Python 3.8 or newer (CI only tests 3.12)
+- Python 3.8 or newer (CI tests 3.8 and 3.12)
 - Bash
 - ffmpeg (`brew install ffmpeg` or `apt-get install ffmpeg`)
 
