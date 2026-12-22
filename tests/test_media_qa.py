@@ -287,5 +287,10 @@ class BadInputs(unittest.TestCase):
         self.assertIn("cannot read", r.stderr)
         self.assertNotIn("Traceback", r.stderr)
 
+    def test_audio_only_with_captions_skipped_is_not_a_pass(self):
+        r = tool("video-a11y-check", self.tone, "--skip-captions")
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("nothing to check", r.stderr)
+
 if __name__ == "__main__":
     unittest.main()

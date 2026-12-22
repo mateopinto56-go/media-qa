@@ -167,6 +167,8 @@ def main(argv=None):
         results.append(check_captions(a.video, info, a))
     if not a.skip_flash and any(s.get("codec_type") == "video" for s in info.get("streams", [])):
         results.append(check_flashes(a.video, a))
+    if not results:
+        mqa.die("error: nothing to check: %s has no video stream and captions are skipped" % a.video)
     ok = all(r["passed"] for r in results)
     if a.json:
         print(json.dumps({"passed": ok, "checks": results}, indent=2))
