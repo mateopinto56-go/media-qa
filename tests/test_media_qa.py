@@ -347,6 +347,10 @@ class FailingFfmpeg(unittest.TestCase):
         env = self.fake("printf '1\\n00:00:00,000 --> 00:00:01,000\\nhi\\n'\nexit 1\n")
         self.assert_error(tool("video-a11y-check", self.video, "--skip-flash", "--speech", "0:1", env=env))
 
+    def test_loudness_failure(self):
+        body = ("echo '{\"input_i\":\"-14\",\"input_tp\":\"-2\",\"input_lra\":\"1\",\"input_thresh\":\"-24\",\"target_offset\":\"0\"}' >&2\nexit 1\n")
+        self.assert_error(tool("audio-loudness", "check", self.video, env=self.fake(body)))
+
     def test_warnings_with_exit_0_are_not_errors(self):
         env = self.fake("echo 'File ended prematurely' >&2\nhead -c 5760 /dev/zero\n")
         r = tool("video-a11y-check", self.video, "--skip-captions", env=env)
