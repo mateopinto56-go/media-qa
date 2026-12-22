@@ -74,7 +74,7 @@ def check_captions(video, info, a):
     return out
 
 
-def check_flashes(video, a):
+def check_flashes(video, info, a):
     gw, gh = a.grid
     n = gw * gh
     det = FlashDetector(n)
@@ -94,6 +94,10 @@ def check_flashes(video, a):
     res.update(criterion="2.3.1", frames=i)
     if i == 0:
         res.update(passed=False, note="no video frames could be decoded")
+    # ffmpeg exits 0 on a truncated file: a pass must cover the whole declared picture (rounding slack allowed)
+    declared, decoded = mqa.video_duration(info), i / float(a.fps)
+    if res["passed"] and declared - decoded > 0.5 + 1.0 / a.fps:
+        mqa.die("error: ffmpeg decoded only %.1fs of the %.1fs of video in %s (truncated or damaged file?)" % (decoded, declared, video))
     return res
 
 
@@ -169,7 +173,7 @@ def main(argv=None):
     if not a.skip_captions:
         results.append(check_captions(a.video, info, a))
     if not a.skip_flash and any(s.get("codec_type") == "video" for s in info.get("streams", [])):
-        results.append(check_flashes(a.video, a))
+        results.append(check_flashes(a.video, info, a))
     if not results:
         mqa.die("error: nothing to check: %s has no video stream and captions are skipped" % a.video)
     ok = all(r["passed"] for r in results)

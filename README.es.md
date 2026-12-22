@@ -42,7 +42,7 @@ Códigos de salida: `0` pasa, `1` falla, `2` error. Hay archivos de ejemplo en `
 
 ## Límites
 
-Es ayuda mecánica, **no una declaración de conformidad**. No juzga la exactitud de los subtítulos ni las etiquetas de hablante, no analiza destellos de rojo saturado, aproxima la luminancia desde el gris a la frecuencia de muestreo (30 fps por defecto) y mide el área como fracción del cuadro y no del campo visual del espectador. Revisa a mano el contenido dudoso. Los valores de sonoridad salen del filtro `loudnorm` de `ffmpeg` (sonoridad integrada EBU R128).
+Es ayuda mecánica, **no una declaración de conformidad**. No juzga la exactitud de los subtítulos ni las etiquetas de hablante, no analiza destellos de rojo saturado, aproxima la luminancia desde el gris a la frecuencia de muestreo (30 fps por defecto) y mide el área como fracción del cuadro y no del campo visual del espectador. Un PASS de destellos exige que la imagen decodificada alcance la duración de vídeo que declara el archivo; el truncamiento no se puede detectar en archivos que no declaran ninguna o solo una estimación (WebM grabado en directo, MPEG-TS/PS, AVI, WMV). Revisa a mano el contenido dudoso. Los valores de sonoridad salen del filtro `loudnorm` de `ffmpeg` (sonoridad integrada EBU R128).
 
 ## Pruebas
 

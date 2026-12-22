@@ -31,6 +31,32 @@ def duration(info):
     return float(info.get("format", {}).get("duration") or 0)
 
 
+def video_duration(info):
+    """Seconds of picture the file declares, or 0 if it does not say. Cover art is not picture."""
+    # these containers estimate the length, or give the picture the length of the longest stream
+    if info.get("format", {}).get("format_name") in ("asf", "avi", "mpeg", "mpegts"):
+        return 0
+    streams = info.get("streams", [])
+    found = []
+    for s in streams:
+        if s.get("codec_type") != "video" or s.get("disposition", {}).get("attached_pic"):
+            continue
+        if s.get("duration"):
+            found.append(float(s["duration"]))
+            continue
+        # Matroska/WebM keep it in a tag that holds the end time, not the length
+        # exact name first: a DURATION-eng copied over from an earlier mux can be stale
+        tags = s.get("tags", {})
+        tag = tags.get("DURATION") or next((v for k, v in tags.items() if k.upper().split("-")[0] == "DURATION"), "")
+        m = re.match(r"(\d+):(\d\d):(\d\d(?:\.\d+)?)$", tag)
+        if m:
+            end = int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3))
+            found.append(end - max(0.0, float(s.get("start_time") or 0)))
+        elif len(streams) == 1:
+            found.append(duration(info) - max(0.0, float(s.get("start_time") or 0)))
+    return min(found, default=0)
+
+
 def _secs(h, m, s, ms):
     return int(h or 0) * 3600 + int(m) * 60 + int(s) + int(ms.ljust(3, "0")) / 1000.0
 

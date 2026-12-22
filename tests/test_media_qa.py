@@ -352,8 +352,56 @@ class FailingFfmpeg(unittest.TestCase):
         self.assert_error(tool("audio-loudness", "check", self.video, env=self.fake(body)))
 
     def test_warnings_with_exit_0_are_not_errors(self):
-        env = self.fake("echo 'File ended prematurely' >&2\nhead -c 5760 /dev/zero\n")
+        env = self.fake("echo 'File ended prematurely' >&2\nhead -c 17280 /dev/zero\n")
         r = tool("video-a11y-check", self.video, "--skip-captions", env=env)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+
+@unittest.skipUnless(HAVE_FFMPEG, "ffmpeg not installed")
+class TruncatedVideo(unittest.TestCase):
+    PICTURE = ("-f", "lavfi", "-i", "color=c=gray:s=64x64:r=10:d=4")
+
+    def flash(self, path, *args, **kw):
+        return tool("video-a11y-check", path, "--skip-captions", *args, **kw)
+
+    def assert_truncated(self, r):
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("decoded only", r.stderr)
+        self.assertNotIn("PASS", r.stdout)
+
+    def cut(self, name, *args):
+        whole, half = TMP / name, TMP / ("cut-" + name)
+        ff("-f", "lavfi", "-i", "testsrc=s=64x64:r=10:d=4", "-c:v", "mpeg4", "-q:v", "2", *args, whole)
+        data = whole.read_bytes()
+        half.write_bytes(data[:len(data) // 2])
+        self.assertEqual(self.flash(whole).returncode, 0)
+        return half
+
+    def test_truncated_mp4_is_not_a_pass(self):
+        self.assert_truncated(self.flash(self.cut("trunc.mp4", "-movflags", "+faststart")))
+
+    def test_truncated_mkv_is_not_a_pass(self):
+        self.assert_truncated(self.flash(self.cut("trunc.mkv")))
+
+    @unittest.skipUnless(os.name == "posix", "no sh")
+    def test_partial_decode_with_exit_0_is_not_a_pass(self):
+        video = TMP / "partial.mp4"
+        ff(*self.PICTURE, "-c:v", "mpeg4", video)
+        d = Path(tempfile.mkdtemp())
+        (d / "ffmpeg").write_text("#!/bin/sh\nhead -c 17280 /dev/zero\n")  # 1 s of 4 s
+        (d / "ffmpeg").chmod(0o755)
+        self.assert_truncated(self.flash(video, env=dict(os.environ, PATH=str(d) + os.pathsep + os.environ["PATH"])))
+
+    def test_audio_longer_than_video_passes(self):
+        for name in ("longaudio.mp4", "longaudio.mkv", "longaudio.wmv", "longaudio.ts"):
+            ff(*self.PICTURE, "-f", "lavfi", "-i", "sine=d=7", "-c:v", "mpeg4", "-c:a", "aac", TMP / name)
+            r = self.flash(TMP / name)
+            self.assertEqual(r.returncode, 0, name + r.stdout + r.stderr)
+
+    def test_low_sampling_rate_passes(self):
+        video = TMP / "odd.mp4"
+        ff("-f", "lavfi", "-i", "color=c=gray:s=64x64:r=10:d=4.4", "-c:v", "mpeg4", video)
+        r = self.flash(video, "--fps", "1")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
 
