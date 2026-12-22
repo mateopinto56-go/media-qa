@@ -318,6 +318,20 @@ class VideoCli(unittest.TestCase):
             r = tool("video-a11y-check", self.speech, "--min-coverage", bad, "--skip-flash")
             self.assertEqual(r.returncode, 2, bad + r.stdout + r.stderr)
 
+    def test_lead_must_be_a_finite_number(self):
+        srt = TMP / "late2.srt"
+        srt.write_text("1\n00:00:01,500 --> 00:00:01,900\nToo late\n")
+        args = ("video-a11y-check", self.speech, "--captions", srt, "--skip-flash", "--min-coverage", "0")
+        self.assertEqual(tool(*args).returncode, 1)
+        for bad in ("nan", "-nan", "inf", "-inf", "1e999", "-1", "abc"):
+            with self.subTest(bad=bad):
+                r = tool(*args, "--lead=" + bad)
+                self.assertEqual(r.returncode, 2, bad + r.stdout + r.stderr)
+                self.assertEqual(r.stdout, "", bad)
+                self.assertIn("argument --lead: '%s' is not a finite number >= 0" % bad, r.stderr)
+        for good, code in (("0", 1), ("1.6", 0), ("1000", 0)):
+            self.assertEqual(tool(*args, "--lead", good).returncode, code, good)
+
     def test_speech_must_be_start_before_end(self):
         srt = TMP / "good3.srt"
         srt.write_text("1\n00:00:00,100 --> 00:00:02,000\nSpoken words\n")
@@ -402,6 +416,21 @@ class AudioCli(unittest.TestCase):
         r = tool("audio-loudness", "check", self.loud, "--tolerance", "-1")
         self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
         self.assertEqual(r.stdout, "")
+
+    def test_check_limits_must_be_finite_numbers(self):
+        # each command fails on its own: a value that switches the comparison off would turn it into a PASS
+        for opt, others in (("--lufs", ("--max-true-peak", "0")), ("--tolerance", ("--max-true-peak", "0")),
+                            ("--max-true-peak", ("--tolerance", "99", "--max-true-peak", "-60"))):
+            args = ("audio-loudness", "check", self.quiet, *others)
+            self.assertEqual(tool(*args).returncode, 1, opt)
+            for bad in ("nan", "-nan", "inf", "-inf", "1e999", "abc"):
+                with self.subTest(opt=opt, bad=bad):
+                    r = tool(*args, "%s=%s" % (opt, bad))
+                    self.assertEqual(r.returncode, 2, opt + bad + r.stdout + r.stderr)
+                    self.assertEqual(r.stdout, "", opt + bad)
+                    self.assertIn("argument %s: '%s' is not a finite number" % (opt, bad), r.stderr)
+        r = tool("audio-loudness", "check", self.quiet, "--lufs", "-70", "--tolerance", "1000", "--max-true-peak", "100")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
     def test_true_peak_limit_is_reported(self):
         r = tool("audio-loudness", "check", self.loud, "--lufs", "-9", "--tolerance", "20", "--max-true-peak", "-40")

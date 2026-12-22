@@ -1,5 +1,5 @@
 """Shared helpers: run ffmpeg/ffprobe, parse subtitles, detect speech."""
-import json, re, shutil, subprocess, sys
+import argparse, json, math, re, shutil, subprocess, sys
 
 SRT_TIME = re.compile(r"(?:(\d+):)?(\d{1,2}):(\d{2})[.,](\d{1,3})\s*-->\s*(?:(\d+):)?(\d{1,2}):(\d{2})[.,](\d{1,3})")
 
@@ -8,6 +8,21 @@ def die(message):
     """Print message on stderr and exit 2, the documented code for errors (1 means a check failed)."""
     print(message, file=sys.stderr)
     raise SystemExit(2)
+
+
+def finite(text, low=-math.inf, wanted="a finite number"):
+    """argparse type: nan makes every comparison false and infinity never exceeds a limit, so either would switch a check off."""
+    try:
+        v = float(text)
+    except ValueError:
+        v = math.nan
+    if not (math.isfinite(v) and v >= low):
+        raise argparse.ArgumentTypeError("%r is not %s" % (text, wanted))
+    return v
+
+
+def non_negative(text):
+    return finite(text, 0.0, "a finite number >= 0")
 
 
 def need(tool):
