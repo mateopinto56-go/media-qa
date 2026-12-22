@@ -3,11 +3,13 @@
 
   audio-loudness measure FILE [--json]
   audio-loudness check FILE [--lufs -14] [--tolerance 1.0] [--max-true-peak -1.0]       exit 0 ok, 1 out of range
-  audio-loudness normalize IN OUT [--lufs -14] [--true-peak -1.5] [--lra 11]            two passes, linear mode
+  audio-loudness normalize IN OUT [--lufs -14] [--true-peak -1.5] [--lra 11]            two passes, linear when ffmpeg allows it
   audio-loudness mix VOICE MUSIC OUT [--music-db -10] [--lufs -14] [--true-peak -1.5]   duck music under the voice, then normalize
 
-normalize measures first and then applies the measured values (linear, no automatic gain riding). mix lowers the
-music with a sidechain compressor keyed by the voice, sums both, and normalizes the result.
+normalize measures first and then applies the measured values. The gain is linear when ffmpeg allows it;
+if it would exceed the true-peak limit, or the source loudness range is above --lra or measures 0, loudnorm falls back to
+dynamic mode (the gain changes over time) and no warning is printed. mix lowers the music with a sidechain compressor
+keyed by the voice, sums both, and normalizes the result in the same way, with a loudness range of 11.
 Exit codes: 0 ok, 1 check failed, 2 error.
 """
 import sys; sys.dont_write_bytecode = True

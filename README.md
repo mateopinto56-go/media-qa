@@ -7,7 +7,7 @@ Two dependency-free command-line quality checks for video and audio, built on `f
 | Tool | What it does |
 | --- | --- |
 | `bin/video-a11y-check` | Mechanical checks for two WCAG 2.x criteria: **1.2.2 Captions (Prerecorded)** (do the caption cues cover the speech?) and **2.3.1 Three Flashes or Below Threshold** (block-level luminance flash analysis in 1-second windows). |
-| `bin/audio-loudness` | Measure loudness in LUFS, check it against a target and true-peak limit, normalize in two passes (linear `loudnorm`), and mix voice over music with sidechain ducking. |
+| `bin/audio-loudness` | Measure loudness in LUFS, check it against a target and true-peak limit, normalize in two passes (`loudnorm`, linear when possible: ffmpeg switches to dynamic mode if the gain would exceed the true-peak limit, or if the source loudness range is above the target or measures 0), and mix voice over music with sidechain ducking. |
 
 ## Install
 

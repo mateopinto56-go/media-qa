@@ -1,4 +1,4 @@
-import importlib.util, json, os, shutil, subprocess, sys, tempfile, unittest
+import importlib.util, json, os, re, shutil, subprocess, sys, tempfile, unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -78,6 +78,15 @@ class FlashLogic(unittest.TestCase):
     def test_bright_pair_is_not_a_flash(self):
         series = ([0.85] + [0.99]) * 15  # darker image is not below 0.8
         self.assertTrue(self.run_series(series)["passed"])
+
+
+class Docs(unittest.TestCase):
+    def read(self, *names):
+        return [(n, (ROOT / n).read_text(encoding="utf-8")) for n in names]
+
+    def test_dynamic_loudnorm_fallback_is_documented(self):
+        for name, text in self.read("README.md", "README.es.md", "bin/audio-loudness"):
+            self.assertRegex(text, r"dynamic mode|modo dinámico", name)
 
 
 @unittest.skipUnless(HAVE_FFMPEG, "ffmpeg not installed")

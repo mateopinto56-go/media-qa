@@ -7,7 +7,7 @@ Dos comprobaciones de calidad de vídeo y audio por línea de comandos, sin depe
 | Herramienta | Qué hace |
 | --- | --- |
 | `bin/video-a11y-check` | Comprobaciones mecánicas de dos criterios WCAG 2.x: **1.2.2 Subtítulos (pregrabado)** (¿los subtítulos cubren el habla?) y **2.3.1 Tres destellos o por debajo del umbral** (análisis de destellos de luminancia por bloques en ventanas de 1 segundo). |
-| `bin/audio-loudness` | Mide la sonoridad en LUFS, la compara con un objetivo y un límite de pico real, normaliza en dos pasadas (`loudnorm` lineal) y mezcla voz sobre música con ducking por sidechain. |
+| `bin/audio-loudness` | Mide la sonoridad en LUFS, la compara con un objetivo y un límite de pico real, normaliza en dos pasadas (`loudnorm`, lineal cuando se puede: ffmpeg pasa a modo dinámico si la ganancia rebasaría el límite de pico real, o si el rango de sonoridad de origen supera el objetivo o mide 0) y mezcla voz sobre música con ducking por sidechain. |
 
 ## Instalación
 
