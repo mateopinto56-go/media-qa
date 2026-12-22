@@ -12,7 +12,7 @@ Dos comprobaciones de calidad de vídeo y audio por línea de comandos, sin depe
 ## Instalación
 
 ```sh
-git clone <este repositorio> && cd media-qa && chmod +x bin/*
+git clone https://github.com/mateopinto56-go/media-qa.git && cd media-qa
 export PATH="$PWD/bin:$PATH"
 ```
 
@@ -33,7 +33,7 @@ audio-loudness mix voice.wav music.wav final.wav --music-db -10 --lufs -14
 
 Los nombres de vídeo, audio y subtítulos (`talk.mp4`, `subs.vtt`, `raw.wav`, `voice.wav`, ...) representan tus propios archivos; el repositorio no trae medios. En `normalize` y `mix` el último nombre es la salida. Una comprobación superada puede imprimir solo `PASS` y el número del criterio (por ejemplo `PASS 1.2.2`).
 
-Códigos de salida: `0` pasa, `1` falla, `2` error. Hay archivos de ejemplo en `examples/`.
+Códigos de salida: `0` pasa, `1` falla, `2` error. `examples/talk.example.srt` es un archivo de subtítulos de muestra; pásalo con `--captions`.
 
 ## Cómo se definen las comprobaciones
 

@@ -84,9 +84,24 @@ class Docs(unittest.TestCase):
     def read(self, *names):
         return [(n, (ROOT / n).read_text(encoding="utf-8")) for n in names]
 
+    def test_install_command_can_be_pasted(self):
+        for name, text in self.read("README.md", "README.es.md"):
+            self.assertIn("git clone https://github.com/mateopinto56-go/media-qa.git && cd media-qa\n", text, name)
+
     def test_dynamic_loudnorm_fallback_is_documented(self):
         for name, text in self.read("README.md", "README.es.md", "bin/audio-loudness"):
             self.assertRegex(text, r"dynamic mode|modo dinámico", name)
+
+    def test_minimum_python_is_the_same_everywhere(self):
+        found = {re.search(r"Python (3\.\d+)", text).group(1) for _, text in self.read("README.md", "README.es.md", "CONTRIBUTING.md")}
+        self.assertEqual(found, {"3.8"})
+
+    def test_readmes_name_the_sample_file_and_how_to_use_it(self):
+        for name, text in self.read("README.md", "README.es.md"):
+            line = next(l for l in text.splitlines() if "`examples/" in l)
+            sample = re.search(r"`(examples/[^`]*)`", line).group(1)
+            self.assertTrue((ROOT / sample).is_file(), "%s: %s" % (name, sample))
+            self.assertIn("`--captions`", line, name)
 
 
 @unittest.skipUnless(HAVE_FFMPEG, "ffmpeg not installed")
