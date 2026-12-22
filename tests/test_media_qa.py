@@ -292,6 +292,28 @@ class BadInputs(unittest.TestCase):
         self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
         self.assertIn("nothing to check", r.stderr)
 
+@unittest.skipUnless(HAVE_FFMPEG, "ffmpeg not installed")
+class UnknownDuration(unittest.TestCase):
+    def live(self, name, source):
+        # A live-muxed WebM (what browser recorders write) has no duration in its header.
+        r = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i", source, "-t", "3", "-c:a", "libopus",
+                            "-f", "webm", "-live", "1", "-"], capture_output=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        path = TMP / name
+        path.write_bytes(r.stdout)
+        self.assertEqual(mqa.duration(mqa.probe(str(path))), 0)
+        return path
+
+    def test_audio_without_duration_is_not_a_pass(self):
+        r = tool("video-a11y-check", self.live("live.webm", "sine=d=3"), "--skip-flash")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("speech found", r.stdout)
+
+    def test_silence_without_duration_still_passes(self):
+        r = tool("video-a11y-check", self.live("silent.webm", "anullsrc=r=48000:cl=mono"), "--skip-flash")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+
 @unittest.skipUnless(HAVE_FFMPEG and os.name == "posix", "ffmpeg not installed or no sh")
 class FailingFfmpeg(unittest.TestCase):
     @classmethod

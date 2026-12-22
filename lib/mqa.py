@@ -76,6 +76,12 @@ def speech_ranges(path, total, noise_db=-35, min_silence=0.5):
     r = run(["ffmpeg", "-nostdin", "-i", path, "-vn", "-af", "silencedetect=n=%ddB:d=%s" % (noise_db, min_silence), "-f", "null", "-"])
     if r.returncode:
         die("error: ffmpeg failed: %s" % r.stderr.strip()[-300:])
+    if total <= 0:
+        # live-muxed files (browser recorders) declare no duration: use the decoded time
+        times = re.findall(r"\btime=(\d+):(\d\d):(\d\d(?:\.\d+)?)", r.stderr)
+        total = _secs(times[-1][0], times[-1][1], 0, "0") + float(times[-1][2]) if times else 0
+        if total <= 0:
+            die("error: cannot tell how long the audio of %s is: pass --speech START:END" % path)
     silences, start = [], None
     for line in r.stderr.splitlines():
         m = re.search(r"silence_start:\s*(-?[\d.]+)", line)
