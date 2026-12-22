@@ -167,7 +167,7 @@ def main(argv=None):
     ap.add_argument("--captions")
     ap.add_argument("--speech", type=speech_range, metavar="START:END", help="speech span in seconds, for example 0:12.5")
     ap.add_argument("--min-coverage", type=fraction, default=0.7)
-    ap.add_argument("--lead", type=mqa.non_negative, default=1.0, help="tolerance in seconds, a finite number >= 0")
+    ap.add_argument("--lead", type=mqa.non_negative, default=1.0, help="tolerance in seconds, a number >= 0, or inf for no limit")
     ap.add_argument("--fps", type=positive_int, help="no effect, kept for old scripts: every frame is measured")
     ap.add_argument("--grid", type=grid_size, default="32x18")
     ap.add_argument("--skip-captions", action="store_true")

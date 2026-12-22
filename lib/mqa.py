@@ -10,19 +10,24 @@ def die(message):
     raise SystemExit(2)
 
 
-def finite(text, low=-math.inf, wanted="a finite number"):
-    """argparse type: nan makes every comparison false and infinity never exceeds a limit, so either would switch a check off."""
+def finite(text, low=-sys.float_info.max, high=sys.float_info.max, wanted="a finite number"):
+    """argparse type: nan makes every comparison false, so it would switch a check off without saying so."""
     try:
         v = float(text)
     except ValueError:
         v = math.nan
-    if not (math.isfinite(v) and v >= low):
+    if not low <= v <= high:
         raise argparse.ArgumentTypeError("%r is not %s" % (text, wanted))
     return v
 
 
+def upper_limit(text):
+    """inf is the explicit way to ask for no limit."""
+    return finite(text, high=math.inf, wanted="a number, or inf for no limit")
+
+
 def non_negative(text):
-    return finite(text, 0.0, "a finite number >= 0")
+    return finite(text, 0.0, math.inf, "a number >= 0, or inf for no limit")
 
 
 def need(tool):

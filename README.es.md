@@ -35,7 +35,7 @@ Sin `--captions`, `video-a11y-check` usa `talk.srt` o `talk.vtt` junto al vídeo
 
 Los nombres de vídeo, audio y subtítulos (`talk.mp4`, `subs.vtt`, `raw.wav`, `voice.wav`, ...) representan tus propios archivos; el repositorio no trae medios. En `normalize` y `mix` el último nombre es la salida. Una comprobación superada puede imprimir solo `PASS` y el número del criterio (por ejemplo `PASS 1.2.2`).
 
-Códigos de salida: `0` pasa, `1` falla, `2` error. Los límites de una comprobación deben ser números finitos: `nan` e `inf` son un error, porque la apagarían. Para dejar uno fuera a propósito, pon uno grande, como `--tolerance 1000`. `examples/talk.example.srt` es un archivo de subtítulos de muestra; pásalo con `--captions`.
+Códigos de salida: `0` pasa, `1` falla, `2` error. En `--tolerance`, `--max-true-peak` y `--lead`, `inf` significa sin límite; `nan` es un error, porque apagaría una comprobación sin decirlo. `examples/talk.example.srt` es un archivo de subtítulos de muestra; pásalo con `--captions`.
 
 ## Cómo se definen las comprobaciones
 
