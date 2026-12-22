@@ -96,17 +96,50 @@ class FlashArea(unittest.TestCase):
         cls.cli = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
         loader.exec_module(cls.cli)
 
-    def check(self, hot, width=1024, height=768, **stream):
-        """2 s at 30 fps where the blocks (column, row) in hot flash 5 times per second over black."""
-        lit = bytes(255 if (x, y) in hot else 0 for y in range(18) for x in range(32))
+    def check(self, hot, width=1024, height=768, grid=(32, 18), **stream):
+        """2 s at 30 fps where the blocks (column, row) in hot flash 5 times per second over black.
+        They flash white, or the gray level given if hot is a dict."""
+        levels = hot if isinstance(hot, dict) else dict.fromkeys(hot, 255)
+        lit = bytes(levels.get((x, y), 0) for y in range(grid[1]) for x in range(grid[0]))
         raw = b"".join(lit if i // 3 % 2 else bytes(len(lit)) for i in range(60))
         ffmpeg = types.SimpleNamespace(stdout=io.BytesIO(raw), wait=lambda: 0)
         info = {"streams": [dict(stream, codec_type="video", width=width, height=height, duration="2.0")]}
         with mock.patch.object(self.cli.subprocess, "Popen", return_value=ffmpeg):
-            return self.cli.check_flashes("fake.mp4", info, argparse.Namespace(grid=(32, 18), fps=30))
+            return self.cli.check_flashes("fake.mp4", info, argparse.Namespace(grid=grid, fps=30))
 
     def rect(self, col, row, cols, rows):
         return {(x, y) for x in range(col, col + cols) for y in range(row, row + rows)}
+
+    def averaged(self, left, top, right, bottom, gray, side):
+        """Gray level of each square block of `side` pixels when that pixel rectangle is lit over black."""
+        def part(lo, hi, block):
+            return max(0, min(hi, (block + 1) * side) - max(lo, block * side)) / float(side)
+        return {(x, y): int(gray * part(left, right, x) * part(top, bottom, y) + 0.5)
+                for x in range(1920 // side) for y in range(1080 // side)}
+
+    def test_blocks_covered_in_part_count(self):
+        # 33 % of the 639 x 480 px field, but only 20 whole blocks of 60 px (23 %): the rest of it falls on the edges
+        for gray in (255, 96):  # white, and a swing just above 0.10
+            r = self.check(self.averaged(40, 40, 679, 200, gray, 60), 1920, 1080)
+            self.assertFalse(r["passed"], (gray, r))
+
+    def test_finer_grid_clears_a_small_area(self):
+        # 16 % of the field: the default grid rounds it up past 25 %, a finer one does not
+        r = self.check(self.averaged(40, 40, 340, 200, 255, 20), 1920, 1080, grid=(96, 54))
+        self.assertTrue(r["passed"], r)
+
+    def test_faint_changes_only_count_at_the_edge_of_a_flash(self):
+        hot = dict.fromkeys(self.rect(2, 2, 7, 5), 1)           # one gray level of noise around it
+        hot.update(dict.fromkeys(self.rect(3, 3, 5, 3), 255))   # 15 blocks of the 64 in a field
+        hot.update(dict.fromkeys(self.rect(10, 3, 3, 3), 40))   # below 0.10, same field, not touching it
+        r = self.check(hot)
+        self.assertTrue(r["passed"], r)
+
+    def test_field_larger_than_the_picture(self):
+        self.assertFalse(self.check(self.rect(0, 0, 1, 1), grid=(1, 1))["passed"])
+        # 4000 x 400 is 102 px high on the assumed screen, so a field is 10.7 x 45 blocks and only 18 rows exist
+        self.assertFalse(self.check(self.rect(5, 0, 10, 18), 4000, 400)["passed"])  # 38 %
+        self.assertTrue(self.check(self.rect(5, 0, 6, 18), 4000, 400)["passed"])    # 23 %
 
     def test_one_full_visual_field_fails_wherever_it_is(self):
         # 11 x 6 blocks of 32 x 42.7 px = 341 x 256 px: the whole field, but only 11 % of the frame
@@ -145,6 +178,19 @@ class Docs(unittest.TestCase):
     def test_flash_limits_are_not_reversed(self):
         self.assertNotIn("slower than the sampling rate", flash.__doc__)
         self.assertIn("faster than the sampling rate", flash.__doc__)
+
+    def test_full_screen_on_an_ordinary_monitor_is_a_documented_limit(self):
+        for name, text in self.read("README.md", "README.es.md", "lib/flash.py"):
+            self.assertIn("1920 x 1080", text, name)
+
+    def test_false_alarms_from_motion_next_to_a_flash_are_documented(self):
+        for name, text in self.read("README.md", "README.es.md", "lib/flash.py"):
+            self.assertNotIn("same rhythm", text, name)
+            self.assertRegex(text, r"camera shake|cámara en mano|other motion next to a flash", name)
+
+    def test_faint_edges_of_bright_flashes_are_a_documented_limit(self):
+        for name, text in self.read("README.md", "README.es.md", "lib/flash.py"):
+            self.assertRegex(text, r"about a sixth|un sexto", name)
 
     def test_minimum_python_is_the_same_everywhere(self):
         found = {re.search(r"Python (3\.\d+)", text).group(1) for _, text in self.read("README.md", "README.es.md", "CONTRIBUTING.md")}
