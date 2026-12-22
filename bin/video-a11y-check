@@ -35,6 +35,8 @@ def find_captions(video, explicit, info):
                 return mqa.parse_cues(fh.read()), base + ext
     if any(s.get("codec_type") == "subtitle" for s in info.get("streams", [])):
         r = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-i", video, "-map", "0:s:0", "-f", "srt", "-"], capture_output=True, text=True)
+        if r.returncode:
+            mqa.die("error: ffmpeg failed to read the embedded subtitles: %s" % r.stderr.strip()[-300:])
         return mqa.parse_cues(r.stdout), "embedded stream"
     return [], None
 
