@@ -27,6 +27,20 @@ def probe(path):
     return json.loads(r.stdout)
 
 
+def sync_option():
+    """The ffmpeg option that takes "passthrough": -vsync until 5.0, -fps_mode since 5.1."""
+    return "-fps_mode" if "-fps_mode" in run(["ffmpeg", "-v", "error", "-h", "long"]).stdout else "-vsync"
+
+
+def printed_times(path):
+    """Microseconds of each frame in a file written by ffmpeg's metadata=print after settb=AVTB; None if one has no time."""
+    try:
+        with open(path) as fh:
+            return [int(m) if m.lstrip("-").isdigit() else None for m in re.findall(r"^frame:\s*\d+\s+pts:\s*(\S+)", fh.read(), re.M)]
+    except OSError:
+        return []
+
+
 def duration(info):
     return float(info.get("format", {}).get("duration") or 0)
 

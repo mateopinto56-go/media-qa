@@ -12,7 +12,8 @@ Definitions used (a documented approximation, not a certified implementation):
   * Blocks that alternate in the same 1 s window are united; the check fails if they add up to at least `area` (0.25) of a
     10 degree visual field placed anywhere on the picture. The field is the estimate in Note 1 of the WCAG definition:
     341 x 256 pixels with the content viewed at 1024 x 768, here with the video filling that screen.
-Limits: no saturated-red analysis, changes faster than the sampling rate can be missed, luminance is approximated from gray,
+Limits: no saturated-red analysis, interlaced video is read by whole frames, so a flash between the two fields of a frame is
+missed, luminance is approximated from gray,
 areas are rounded up to whole blocks (a finer --grid is more exact), patterns about the size of a block or finer, or faint
 ones that fill no block, can average out and be missed, edges that cover less than about a sixth of a block can be missed in
 bright, low-contrast flashes, and a video viewed larger than assumed (full screen at 1920 x 1080 CSS pixels, for example)
@@ -103,6 +104,11 @@ class FlashDetector:
             table.append(line)
         return max(table[y + h][x + w] - table[y][x + w] - table[y + h][x] + table[y][x]
                    for y in range(rows - h + 1) for x in range(cols - w + 1))
+
+    def retime(self, times):
+        """Replace the times fed so far, if they were frame numbers, with the time of each frame."""
+        for part in (self.flashes, self.faint):
+            part.trans = [[times[i] for i in ts] for ts in part.trans]
 
     def result(self):
         """worst_area is the flashing fraction of the worst visual field, not of the frame, rounded up to whole blocks."""
