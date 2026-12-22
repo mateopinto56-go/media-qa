@@ -31,6 +31,8 @@ audio-loudness normalize raw.wav episode.wav --lufs -16 --true-peak -1.5
 audio-loudness mix voice.wav music.wav final.wav --music-db -10 --lufs -14
 ```
 
+Los nombres de vídeo, audio y subtítulos (`talk.mp4`, `subs.vtt`, `raw.wav`, `voice.wav`, ...) representan tus propios archivos; el repositorio no trae medios. En `normalize` y `mix` el último nombre es la salida. Una comprobación superada puede imprimir solo `PASS` y el número del criterio (por ejemplo `PASS 1.2.2`).
+
 Códigos de salida: `0` pasa, `1` falla, `2` error. Hay archivos de ejemplo en `examples/`.
 
 ## Cómo se definen las comprobaciones
@@ -40,7 +42,7 @@ Códigos de salida: `0` pasa, `1` falla, `2` error. Hay archivos de ejemplo en `
 
 ## Límites
 
-Es ayuda mecánica, **no una declaración de conformidad**. No juzga la exactitud de los subtítulos ni las etiquetas de hablante, no analiza destellos de rojo saturado, aproxima la luminancia desde el gris a la frecuencia de muestreo (30 fps por defecto) y mide el área como fracción del cuadro y no del campo visual del espectador. Revisa a mano el contenido dudoso. Los valores de sonoridad salen del filtro `loudnorm` de `ffmpeg` (sonoridad integrada EBU R128).
+Es ayuda mecánica, **no una declaración de conformidad**. No juzga la exactitud de los subtítulos ni las etiquetas de hablante, no analiza destellos de rojo saturado, aproxima la luminancia desde el gris a la frecuencia de muestreo (30 fps por defecto) y mide el área como fracción del cuadro y no del campo visual del espectador. Un PASS de destellos exige que la imagen decodificada alcance la duración de vídeo que declara el archivo; el truncamiento no se puede detectar en archivos que no declaran ninguna o solo una estimación (WebM grabado en directo, MPEG-TS/PS, AVI, WMV). Revisa a mano el contenido dudoso. Los valores de sonoridad salen del filtro `loudnorm` de `ffmpeg` (sonoridad integrada EBU R128).
 
 ## Pruebas
 

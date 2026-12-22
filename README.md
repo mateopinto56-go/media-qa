@@ -31,6 +31,8 @@ audio-loudness normalize raw.wav episode.wav --lufs -16 --true-peak -1.5
 audio-loudness mix voice.wav music.wav final.wav --music-db -10 --lufs -14
 ```
 
+The media and caption file names (`talk.mp4`, `subs.vtt`, `raw.wav`, `voice.wav`, ...) stand for your own files; the repository ships no media. In `normalize` and `mix` the last file name is the output. A passing check may print only `PASS` and the criterion number (for example `PASS 1.2.2`).
+
 Exit codes: `0` passed, `1` failed, `2` error. See `examples/` for sample files.
 
 ## How the checks are defined
@@ -40,7 +42,7 @@ Exit codes: `0` passed, `1` failed, `2` error. See `examples/` for sample files.
 
 ## Limits
 
-This is mechanical help, **not a conformance statement**. It does not judge caption accuracy or speaker labels, does not analyze saturated-red flashes, approximates luminance from gray at the sampling rate (default 30 fps), and treats the area as a fraction of the frame rather than of the viewer's field of vision. Review borderline content manually. Loudness values come from `ffmpeg`'s `loudnorm` filter (EBU R128 integrated loudness).
+This is mechanical help, **not a conformance statement**. It does not judge caption accuracy or speaker labels, does not analyze saturated-red flashes, approximates luminance from gray at the sampling rate (default 30 fps), and treats the area as a fraction of the frame rather than of the viewer's field of vision. A flash pass needs the decoded picture to reach the video length the file declares; truncation cannot be detected in files that declare none or only an estimate (live-muxed WebM, MPEG-TS/PS, AVI, WMV). Review borderline content manually. Loudness values come from `ffmpeg`'s `loudnorm` filter (EBU R128 integrated loudness).
 
 ## Tests
 

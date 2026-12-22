@@ -23,8 +23,11 @@ import subprocess  # noqa: E402
 
 def find_captions(video, explicit, info):
     if explicit:
-        with open(explicit, errors="replace") as fh:
-            return mqa.parse_cues(fh.read()), explicit
+        try:
+            with open(explicit, errors="replace") as fh:
+                return mqa.parse_cues(fh.read()), explicit
+        except OSError as e:
+            mqa.die("error: cannot read %s: %s" % (explicit, e.strerror))
     base = os.path.splitext(video)[0]
     for ext in (".srt", ".vtt"):
         if os.path.exists(base + ext):
@@ -32,6 +35,8 @@ def find_captions(video, explicit, info):
                 return mqa.parse_cues(fh.read()), base + ext
     if any(s.get("codec_type") == "subtitle" for s in info.get("streams", [])):
         r = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-i", video, "-map", "0:s:0", "-f", "srt", "-"], capture_output=True, text=True)
+        if r.returncode:
+            mqa.die("error: ffmpeg failed to read the embedded subtitles: %s" % r.stderr.strip()[-300:])
         return mqa.parse_cues(r.stdout), "embedded stream"
     return [], None
 
@@ -69,7 +74,7 @@ def check_captions(video, info, a):
     return out
 
 
-def check_flashes(video, a):
+def check_flashes(video, info, a):
     gw, gh = a.grid
     n = gw * gh
     det = FlashDetector(n)
@@ -83,11 +88,16 @@ def check_flashes(video, a):
             break
         det.feed(i / float(a.fps), [luminance(b) for b in buf])
         i += 1
-    p.wait()
+    if p.wait():
+        mqa.die("error: ffmpeg failed while decoding %s" % video)
     res = det.result()
     res.update(criterion="2.3.1", frames=i)
     if i == 0:
         res.update(passed=False, note="no video frames could be decoded")
+    # ffmpeg exits 0 on a truncated file: a pass must cover the whole declared picture (rounding slack allowed)
+    declared, decoded = mqa.video_duration(info), i / float(a.fps)
+    if res["passed"] and declared - decoded > 0.5 + 1.0 / a.fps:
+        mqa.die("error: ffmpeg decoded only %.1fs of the %.1fs of video in %s (truncated or damaged file?)" % (decoded, declared, video))
     return res
 
 
@@ -163,7 +173,9 @@ def main(argv=None):
     if not a.skip_captions:
         results.append(check_captions(a.video, info, a))
     if not a.skip_flash and any(s.get("codec_type") == "video" for s in info.get("streams", [])):
-        results.append(check_flashes(a.video, a))
+        results.append(check_flashes(a.video, info, a))
+    if not results:
+        mqa.die("error: nothing to check: %s has no video stream and captions are skipped" % a.video)
     ok = all(r["passed"] for r in results)
     if a.json:
         print(json.dumps({"passed": ok, "checks": results}, indent=2))
