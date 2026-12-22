@@ -36,7 +36,8 @@ def need(tool):
 
 
 def run(cmd, **kw):
-    return subprocess.run(cmd, capture_output=True, text=True, **kw)
+    # ffmpeg prints the tags of a file as they are, and old files hold Latin-1
+    return subprocess.run(cmd, capture_output=True, encoding="utf-8", errors="replace", **kw)
 
 
 def probe(path):

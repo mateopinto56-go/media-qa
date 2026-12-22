@@ -1,4 +1,4 @@
-import argparse, importlib.machinery, importlib.util, io, json, math, os, re, shutil, subprocess, sys, tempfile, types, unittest
+import argparse, importlib.machinery, importlib.util, io, json, math, os, re, shutil, struct, subprocess, sys, tempfile, types, unittest
 from pathlib import Path
 from unittest import mock
 
@@ -425,6 +425,21 @@ class AudioCli(unittest.TestCase):
         self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
         self.assertIn("cannot read", r.stderr)
 
+    def test_latin1_title_is_not_a_crash(self):
+        # ffmpeg prints the tag as it is; WAV INFO tags are often Latin-1
+        data, title = self.loud.read_bytes(), "Canci\u00f3n\0".encode("latin-1")
+        info = b"INFOINAM" + struct.pack("<I", len(title)) + title
+        body = data[8:12] + b"LIST" + struct.pack("<I", len(info)) + info + data[12:]
+        tagged = TMP / "latin1.wav"
+        tagged.write_bytes(b"RIFF" + struct.pack("<I", len(body)) + body)
+        self.assertEqual(self.lufs(tagged), self.lufs(self.loud))
+        for args in (("audio-loudness", "check", tagged, "--tolerance", "60", "--max-true-peak", "0"),
+                     ("audio-loudness", "normalize", tagged, TMP / "latin1-out.wav")):
+            r = tool(*args)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        r = tool("video-a11y-check", tagged)
+        self.assertIn("speech found but no captions", r.stdout, r.stderr)
+
     def test_unwritable_output_is_error_exit(self):
         r = tool("audio-loudness", "normalize", self.quiet, TMP / "nodir" / "out.wav")
         self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
@@ -708,6 +723,11 @@ class FailingFfmpeg(unittest.TestCase):
     def test_embedded_subtitle_failure(self):
         env = self.fake("printf '1\\n00:00:00,000 --> 00:00:01,000\\nhi\\n'\nexit 1\n")
         self.assert_error(tool("video-a11y-check", self.video, "--skip-flash", "--speech", "0:1", env=env))
+
+    def test_embedded_subtitles_in_latin1_are_read(self):
+        env = self.fake("printf '1\\n00:00:00,000 --> 00:00:01,000\\nse\\361or\\n'\n")
+        r = tool("video-a11y-check", self.video, "--skip-flash", "--speech", "0:1", env=env)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
     def test_frames_without_times_are_not_a_pass(self):
         for times in ("", "echo 'frame:0 pts:NOPTS pts_time:NOPTS' > frames.txt\n", "printf 'frame:0 pts:5\\nframe:1 pts:3\\n' > frames.txt\n"):
