@@ -7,25 +7,25 @@ Two dependency-free command-line quality checks for video and audio, built on `f
 | Tool | What it does |
 | --- | --- |
 | `bin/video-a11y-check` | Mechanical checks for two WCAG 2.x criteria: **1.2.2 Captions (Prerecorded)** (do the caption cues cover the speech?) and **2.3.1 Three Flashes or Below Threshold** (block-level luminance flash analysis in 1-second windows). |
-| `bin/audio-loudness` | Measure loudness in LUFS, check it against a target and true-peak limit, normalize in two passes (linear `loudnorm`), and mix voice over music with sidechain ducking. |
+| `bin/audio-loudness` | Measure loudness in LUFS, check it against a target and true-peak limit, normalize in two passes (`loudnorm`, linear when possible: ffmpeg switches to dynamic mode if the gain would exceed the true-peak limit, or if the source loudness range is above the target or measures 0), and mix voice over music with sidechain ducking. |
 
 > **Known problem (22 December 2026):** `video-a11y-check` can pass a video that has dangerous flashes. It happens when it samples fewer pictures per second than the video has (50 and 60 fps videos at the default rate, or a low `--fps`), and when the flashing goes above and below the brightness of the first picture without moving far from it. Do not rely on a `PASS 2.3.1` until this notice is gone, and then check your videos again.
 
 ## Install
 
 ```sh
-git clone <this repo> && cd media-qa && chmod +x bin/*
+git clone https://github.com/mateopinto56-go/media-qa.git && cd media-qa
 export PATH="$PWD/bin:$PATH"
 ```
 
-Python 3.8+ and `ffmpeg`/`ffprobe` on the PATH (a build with the `loudnorm`, `silencedetect` and `sidechaincompress` filters, which is the default everywhere).
+Python 3.8+ and `ffmpeg`/`ffprobe` on the PATH (a build with the `loudnorm`, `silencedetect` and `sidechaincompress` filters, which ffmpeg includes by default).
 
 ## Examples
 
 ```sh
-video-a11y-check talk.mp4                         # sibling talk.srt / talk.vtt or an embedded subtitle stream is used
+video-a11y-check talk.mp4
 video-a11y-check talk.mp4 --captions subs.vtt --min-coverage 0.8 --json
-video-a11y-check promo.mp4 --skip-captions        # flashes only
+video-a11y-check promo.mp4 --skip-captions
 
 audio-loudness measure episode.wav
 audio-loudness check episode.wav --lufs -16 --tolerance 1 --max-true-peak -1
@@ -33,18 +33,20 @@ audio-loudness normalize raw.wav episode.wav --lufs -16 --true-peak -1.5
 audio-loudness mix voice.wav music.wav final.wav --music-db -10 --lufs -14
 ```
 
+Without `--captions`, `video-a11y-check` uses `talk.srt` or `talk.vtt` next to the video, or an embedded subtitle stream. `--skip-captions` checks flashes only.
+
 The media and caption file names (`talk.mp4`, `subs.vtt`, `raw.wav`, `voice.wav`, ...) stand for your own files; the repository ships no media. In `normalize` and `mix` the last file name is the output. A passing check may print only `PASS` and the criterion number (for example `PASS 1.2.2`).
 
-Exit codes: `0` passed, `1` failed, `2` error. See `examples/` for sample files.
+Exit codes: `0` passed, `1` failed, `2` error. `examples/talk.example.srt` is a sample caption file; pass it with `--captions`.
 
 ## How the checks are defined
 
 - **Captions:** speech is `--speech START:END` or everything that is not silence (`silencedetect`, -35 dB). The check fails if the first cue starts more than `--lead` seconds (default 1) after the speech starts, the last cue ends more than `--lead` seconds before it ends, or the cues cover less than `--min-coverage` (default 70 %) of the speech time. A video without an audio stream needs no captions.
-- **Flashes:** the frame is reduced to a grid; a block changes when its relative luminance moves by at least 0.10 and the darker value is below 0.80; at least 7 alternating changes in 1 second (more than three flashes) in blocks that together cover at least 25 % of the frame fails. Full details and limits are in `lib/flash.py`.
+- **Flashes:** the frame is reduced to a grid; a block changes when its relative luminance moves by at least 0.10 and the darker value is below 0.80; at least 7 alternating changes in 1 second (three and a half flashes, slightly stricter than WCAG's more than three) in blocks that together cover at least 25 % of a 10-degree visual field, anywhere on the picture, fails. Blocks at the edge of a flashing area count whole, even if it covers them only in part, and so do blocks next to it that keep changing for another reason, such as camera shake. That field is the estimate given by WCAG: 341 x 256 pixels on a 1024 x 768 screen, which the video is assumed to fill. Every frame of the video is measured, at its own time, whatever its frame rate, fixed or variable; if the frame times cannot be read, the check exits `2` instead of passing. `--fps` is still accepted but has no effect: in v0.1.0 a value below the video's own rate, and the default of 30 on faster video, could pass a dangerous flash. Repeat any check made that way. Details are in `lib/flash.py`; see also Limits below.
 
 ## Limits
 
-This is mechanical help, **not a conformance statement**. It does not judge caption accuracy or speaker labels, does not analyze saturated-red flashes, approximates luminance from gray at the sampling rate (default 30 fps), and treats the area as a fraction of the frame rather than of the viewer's field of vision. A flash pass needs the decoded picture to reach the video length the file declares; truncation cannot be detected in files that declare none or only an estimate (live-muxed WebM, MPEG-TS/PS, AVI, WMV). Review borderline content manually. Loudness values come from `ffmpeg`'s `loudnorm` filter (EBU R128 integrated loudness).
+This is mechanical help, **not a conformance statement**. It does not judge caption accuracy or speaker labels, does not analyze saturated-red flashes, approximates luminance from gray, and can miss patterns about the size of a grid block or finer, or faint ones that fill no block. Flashing areas are rounded up to whole blocks, so with the default grid an area well under the limit can fail, above all several small lights in a moving picture; a finer `--grid`, such as `96x54`, measures it more closely but needs more time and memory. In bright, low-contrast flashes, edges that cover less than about a sixth of a block can be missed, so an area just over the limit can pass. A video viewed larger than the check assumes can break WCAG even if it passes here. That includes full screen on an ordinary 1920 x 1080 monitor: W3C's guidance counts the 341 x 256 field in CSS pixels, which there is a much smaller part of the picture. A flash pass needs the decoded picture to reach the video length the file declares; truncation cannot be detected in files that declare none or only an estimate (live-muxed WebM, MPEG-TS/PS, AVI, WMV). Pure red comes out darker than it is, so a flash between red and black can also be missed as a general flash. If a file has two video tracks, only one is checked. Damage in the middle of a file is not detected: ffmpeg skips the pictures it cannot decode, so read its messages before trusting a pass. Interlaced video is read by whole frames, so a flash between the two fields of a frame is missed. Review borderline content manually. Loudness values come from `ffmpeg`'s `loudnorm` filter (EBU R128 integrated loudness).
 
 ## Tests
 

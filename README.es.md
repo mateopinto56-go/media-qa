@@ -7,25 +7,25 @@ Dos comprobaciones de calidad de vídeo y audio por línea de comandos, sin depe
 | Herramienta | Qué hace |
 | --- | --- |
 | `bin/video-a11y-check` | Comprobaciones mecánicas de dos criterios WCAG 2.x: **1.2.2 Subtítulos (pregrabado)** (¿los subtítulos cubren el habla?) y **2.3.1 Tres destellos o por debajo del umbral** (análisis de destellos de luminancia por bloques en ventanas de 1 segundo). |
-| `bin/audio-loudness` | Mide la sonoridad en LUFS, la compara con un objetivo y un límite de pico real, normaliza en dos pasadas (`loudnorm` lineal) y mezcla voz sobre música con ducking por sidechain. |
+| `bin/audio-loudness` | Mide la sonoridad en LUFS, la compara con un objetivo y un límite de pico real, normaliza en dos pasadas (`loudnorm`, lineal cuando se puede: ffmpeg pasa a modo dinámico si la ganancia rebasaría el límite de pico real, o si el rango de sonoridad de origen supera el objetivo o mide 0) y mezcla voz sobre música con ducking por sidechain. |
 
 > **Problema conocido (22 de diciembre de 2026):** `video-a11y-check` puede aprobar un vídeo con destellos peligrosos. Pasa cuando mira menos cuadros por segundo de los que tiene el vídeo (vídeos de 50 y 60 fps con el valor de fábrica, o un `--fps` bajo) y cuando el parpadeo sube y baja alrededor del brillo del primer cuadro sin alejarse mucho de él. No te fíes de un `PASS 2.3.1` hasta que este aviso desaparezca y, entonces, vuelve a comprobar tus vídeos.
 
 ## Instalación
 
 ```sh
-git clone <este repositorio> && cd media-qa && chmod +x bin/*
+git clone https://github.com/mateopinto56-go/media-qa.git && cd media-qa
 export PATH="$PWD/bin:$PATH"
 ```
 
-Python 3.8+ y `ffmpeg`/`ffprobe` en el PATH (una compilación con los filtros `loudnorm`, `silencedetect` y `sidechaincompress`, que es lo habitual).
+Python 3.8+ y `ffmpeg`/`ffprobe` en el PATH (una compilación con los filtros `loudnorm`, `silencedetect` y `sidechaincompress`, que ffmpeg incluye por defecto).
 
 ## Ejemplos
 
 ```sh
-video-a11y-check talk.mp4                         # usa talk.srt / talk.vtt junto al vídeo o una pista de subtítulos incrustada
+video-a11y-check talk.mp4
 video-a11y-check talk.mp4 --captions subs.vtt --min-coverage 0.8 --json
-video-a11y-check promo.mp4 --skip-captions        # solo destellos
+video-a11y-check promo.mp4 --skip-captions
 
 audio-loudness measure episode.wav
 audio-loudness check episode.wav --lufs -16 --tolerance 1 --max-true-peak -1
@@ -33,18 +33,20 @@ audio-loudness normalize raw.wav episode.wav --lufs -16 --true-peak -1.5
 audio-loudness mix voice.wav music.wav final.wav --music-db -10 --lufs -14
 ```
 
+Sin `--captions`, `video-a11y-check` usa `talk.srt` o `talk.vtt` junto al vídeo, o una pista de subtítulos incrustada. `--skip-captions` revisa solo los destellos.
+
 Los nombres de vídeo, audio y subtítulos (`talk.mp4`, `subs.vtt`, `raw.wav`, `voice.wav`, ...) representan tus propios archivos; el repositorio no trae medios. En `normalize` y `mix` el último nombre es la salida. Una comprobación superada puede imprimir solo `PASS` y el número del criterio (por ejemplo `PASS 1.2.2`).
 
-Códigos de salida: `0` pasa, `1` falla, `2` error. Hay archivos de ejemplo en `examples/`.
+Códigos de salida: `0` pasa, `1` falla, `2` error. `examples/talk.example.srt` es un archivo de subtítulos de muestra; pásalo con `--captions`.
 
 ## Cómo se definen las comprobaciones
 
 - **Subtítulos:** el habla es `--speech INICIO:FIN` o todo lo que no es silencio (`silencedetect`, -35 dB). Falla si el primer subtítulo empieza más de `--lead` segundos (por defecto 1) después de que empiece el habla, si el último termina más de `--lead` segundos antes de que acabe, o si los subtítulos cubren menos de `--min-coverage` (por defecto 70 %) del tiempo de habla. Un vídeo sin pista de audio no necesita subtítulos.
-- **Destellos:** el cuadro se reduce a una rejilla; un bloque cambia cuando su luminancia relativa se mueve al menos 0,10 y el valor más oscuro está por debajo de 0,80; fallan al menos 7 cambios alternos en 1 segundo (más de tres destellos) en bloques que juntos cubran al menos el 25 % del cuadro. Los detalles y límites están en `lib/flash.py`.
+- **Destellos:** el cuadro se reduce a una rejilla; un bloque cambia cuando su luminancia relativa se mueve al menos 0,10 y el valor más oscuro está por debajo de 0,80; fallan al menos 7 cambios alternos en 1 segundo (tres destellos y medio, algo más estricto que el «más de tres» de WCAG) en bloques que juntos cubran al menos el 25 % de un campo visual de 10 grados, en cualquier punto de la imagen. Los bloques del borde de una zona de destello cuentan enteros, aunque solo los cubra en parte, y también los contiguos que cambian sin parar por otra causa, como una cámara en mano. Ese campo es la estimación que da WCAG: 341 x 256 píxeles en una pantalla de 1024 x 768, que se supone que el vídeo llena. Se miden todos los cuadros del vídeo, cada uno en su momento, tenga los cuadros por segundo que tenga, fijos o variables; si no se pueden leer los tiempos de los cuadros, la comprobación sale con `2` en vez de aprobar. `--fps` se sigue aceptando, pero no hace nada: en la v0.1.0, un valor menor que los cuadros por segundo del vídeo, o el 30 por defecto en vídeos más rápidos, podía aprobar un destello peligroso. Repite las comprobaciones hechas así. Los detalles están en `lib/flash.py`; mira también Límites, más abajo.
 
 ## Límites
 
-Es ayuda mecánica, **no una declaración de conformidad**. No juzga la exactitud de los subtítulos ni las etiquetas de hablante, no analiza destellos de rojo saturado, aproxima la luminancia desde el gris a la frecuencia de muestreo (30 fps por defecto) y mide el área como fracción del cuadro y no del campo visual del espectador. Un PASS de destellos exige que la imagen decodificada alcance la duración de vídeo que declara el archivo; el truncamiento no se puede detectar en archivos que no declaran ninguna o solo una estimación (WebM grabado en directo, MPEG-TS/PS, AVI, WMV). Revisa a mano el contenido dudoso. Los valores de sonoridad salen del filtro `loudnorm` de `ffmpeg` (sonoridad integrada EBU R128).
+Es ayuda mecánica, **no una declaración de conformidad**. No juzga la exactitud de los subtítulos ni las etiquetas de hablante, no analiza destellos de rojo saturado, aproxima la luminancia desde el gris y puede no ver dibujos del tamaño aproximado de un bloque de la rejilla o más finos, ni los tenues que no llenan ninguno. Las zonas de destello se redondean hacia arriba a bloques enteros, así que con la rejilla por defecto puede fallar una zona bastante menor que el límite, sobre todo varias luces pequeñas en una imagen en movimiento; una `--grid` más fina, como `96x54`, la mide con más exactitud, pero pide más tiempo y memoria. En destellos claros y de poco contraste, los bordes que cubren menos de un sexto de bloque, más o menos, pueden no verse, así que puede pasar una zona algo mayor que el límite. Un vídeo visto más grande de lo que supone la comprobación puede incumplir WCAG aunque aquí pase. Eso incluye la pantalla completa en un monitor corriente de 1920 x 1080: la guía del W3C cuenta el campo de 341 x 256 en píxeles CSS, y ahí es una parte mucho menor de la imagen. Un PASS de destellos exige que la imagen decodificada alcance la duración de vídeo que declara el archivo; el truncamiento no se puede detectar en archivos que no declaran ninguna o solo una estimación (WebM grabado en directo, MPEG-TS/PS, AVI, WMV). El rojo puro sale más oscuro de lo que es, así que un destello entre rojo y negro también puede escaparse como destello general. Si un archivo tiene dos pistas de vídeo, solo se mira una. El daño en medio de un archivo no se detecta: ffmpeg se salta las imágenes que no puede decodificar, así que lee sus mensajes antes de fiarte de un PASS. El vídeo entrelazado se lee por cuadros enteros, así que no se ve un destello entre los dos campos de un mismo cuadro. Revisa a mano el contenido dudoso. Los valores de sonoridad salen del filtro `loudnorm` de `ffmpeg` (sonoridad integrada EBU R128).
 
 ## Pruebas
 

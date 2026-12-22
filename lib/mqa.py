@@ -27,6 +27,20 @@ def probe(path):
     return json.loads(r.stdout)
 
 
+def sync_option():
+    """The ffmpeg option that takes "passthrough": -vsync until 5.0, -fps_mode since 5.1."""
+    return "-fps_mode" if "-fps_mode" in run(["ffmpeg", "-v", "error", "-h", "long"]).stdout else "-vsync"
+
+
+def printed_times(path):
+    """Microseconds of each frame in a file written by ffmpeg's metadata=print after settb=AVTB; None if one has no time."""
+    try:
+        with open(path) as fh:
+            return [int(m) if m.lstrip("-").isdigit() else None for m in re.findall(r"^frame:\s*\d+\s+pts:\s*(\S+)", fh.read(), re.M)]
+    except OSError:
+        return []
+
+
 def duration(info):
     return float(info.get("format", {}).get("duration") or 0)
 
@@ -55,6 +69,18 @@ def video_duration(info):
         elif len(streams) == 1:
             found.append(duration(info) - max(0.0, float(s.get("start_time") or 0)))
     return min(found, default=0)
+
+
+def picture_size(info):
+    """(width, height) of the picture as displayed: with the pixel aspect ratio and the rotation that ffmpeg applies."""
+    videos = [s for s in info.get("streams", []) if s.get("codec_type") == "video"]
+    s = next((v for v in videos if not v.get("disposition", {}).get("attached_pic")), videos[0])
+    width, height = s.get("width") or 4, s.get("height") or 3  # unknown: the shape of the assumed screen
+    sar = re.match(r"([1-9]\d*):([1-9]\d*)$", s.get("sample_aspect_ratio", ""))
+    if sar:
+        width = width * int(sar.group(1)) / float(sar.group(2))
+    turn = next((d["rotation"] for d in s.get("side_data_list", []) if "rotation" in d), s.get("tags", {}).get("rotate", 0))
+    return (height, width) if round(float(turn) / 90) % 2 else (width, height)
 
 
 def _secs(h, m, s, ms):

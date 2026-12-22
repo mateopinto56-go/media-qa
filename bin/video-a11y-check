@@ -2,23 +2,27 @@
 """video-a11y-check: automated checks for two WCAG 2.x criteria on a video file, using only ffmpeg/ffprobe.
 
   video-a11y-check VIDEO [--captions FILE.srt|.vtt] [--speech START:END] [--min-coverage 0.7] [--lead 1.0]
-                         [--fps 30] [--grid 32x18] [--skip-captions] [--skip-flash] [--json]
+                         [--grid 32x18] [--skip-captions] [--skip-flash] [--json]
 
   1.2.2 Captions (Prerecorded): captions come from --captions, a sibling NAME.srt / NAME.vtt, or an embedded
         subtitle stream. Speech is --speech or whatever is not silence (silencedetect, -35 dB). Fails if the first
         cue starts more than --lead seconds after speech starts, the last cue ends more than --lead seconds before
         speech ends, or the cues cover less than --min-coverage of the speech time.
-  2.3.1 Three flashes or below threshold: see lib/flash.py for the exact (conservative) reading.
+  2.3.1 Three flashes or below threshold: see lib/flash.py for the exact (approximate) reading.
+        Every frame of the video is measured, at its own time. --fps N is still accepted, but it no longer skips frames.
 
 This is mechanical help, not a conformance statement: it does not judge caption accuracy, speaker labels or red flashes.
 Exit codes: 0 passed, 1 failed, 2 error.
 """
 import sys; sys.dont_write_bytecode = True
-import argparse, json, os, sys
+import argparse, json, os, sys, tempfile
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "lib"))
 import mqa  # noqa: E402
-from flash import FlashDetector, luminance  # noqa: E402
+from flash import FlashDetector, luminance, visual_field  # noqa: E402
 import subprocess  # noqa: E402
+
+
+TICKS = 30  # per second, only to measure how much of the video was decoded
 
 
 def find_captions(video, explicit, info):
@@ -77,26 +81,40 @@ def check_captions(video, info, a):
 def check_flashes(video, info, a):
     gw, gh = a.grid
     n = gw * gh
-    det = FlashDetector(n)
-    cmd = ["ffmpeg", "-nostdin", "-v", "error", "-i", video, "-an", "-vf", "fps=%s,scale=%d:%d:flags=area,format=gray" % (a.fps, gw, gh),
+    second = 1000000  # whole microseconds, so that exactly three flashes per second cannot fail by rounding
+    det = FlashDetector(n, window=second, cols=gw, field=visual_field(*mqa.picture_size(info), gw, gh))
+    # Every decoded frame is measured: a lower rate can show a flash as a still picture, and no fixed rate fits a variable one.
+    # frames.txt gets the time of each frame. ticks.txt gets a steady count up to the end of the last one, for the length.
+    log = "settb=AVTB,metadata=add:key=k:value=1,metadata=print:file=%s"
+    graph = "scale=%d:%d:flags=area,format=gray,split[a][b];[b]fps=%d,%s,nullsink;[a]%s" % (gw, gh, TICKS, log % "ticks.txt", log % "frames.txt")
+    # -reinit_filter 0: a change of picture size halfway would start both files again; scale adapts by itself.
+    source = os.path.abspath(video) if os.path.exists(video) else video  # ffmpeg runs in another folder
+    cmd = ["ffmpeg", "-nostdin", "-v", "error", "-reinit_filter", "0", "-i", source, "-an", "-vf", graph, mqa.sync_option(), "passthrough",
            "-f", "rawvideo", "-pix_fmt", "gray", "-"]
-    p = subprocess.Popen(cmd, stdout=subprocess.PIPE)
-    i = 0
-    while True:
-        buf = p.stdout.read(n)
-        if len(buf) < n:
-            break
-        det.feed(i / float(a.fps), [luminance(b) for b in buf])
-        i += 1
-    if p.wait():
-        mqa.die("error: ffmpeg failed while decoding %s" % video)
+    with tempfile.TemporaryDirectory() as tmp:
+        p = subprocess.Popen(cmd, stdout=subprocess.PIPE, cwd=tmp)
+        i = 0
+        while True:
+            buf = p.stdout.read(n)
+            if len(buf) < n:
+                break
+            det.feed(i, [luminance(b) for b in buf])
+            i += 1
+        if p.wait():
+            mqa.die("error: ffmpeg failed while decoding %s" % video)
+        times, ticks = (mqa.printed_times(os.path.join(tmp, f)) for f in ("frames.txt", "ticks.txt"))
+    if len(times) != i or None in times or times != sorted(times):
+        mqa.die("error: cannot check flashes in %s: ffmpeg did not give a usable time for every frame" % video)
+    det.retime(times)
     res = det.result()
+    if res["at_seconds"] is not None:
+        res["at_seconds"] = round(res["at_seconds"] / float(second), 3)
     res.update(criterion="2.3.1", frames=i)
     if i == 0:
         res.update(passed=False, note="no video frames could be decoded")
     # ffmpeg exits 0 on a truncated file: a pass must cover the whole declared picture (rounding slack allowed)
-    declared, decoded = mqa.video_duration(info), i / float(a.fps)
-    if res["passed"] and declared - decoded > 0.5 + 1.0 / a.fps:
+    declared, decoded = mqa.video_duration(info), len(ticks) / float(TICKS)
+    if res["passed"] and declared - decoded > 0.5 + 1.0 / TICKS:
         mqa.die("error: ffmpeg decoded only %.1fs of the %.1fs of video in %s (truncated or damaged file?)" % (decoded, declared, video))
     return res
 
@@ -159,7 +177,7 @@ def main(argv=None):
     ap.add_argument("--speech", type=speech_range, metavar="START:END", help="speech span in seconds, for example 0:12.5")
     ap.add_argument("--min-coverage", type=fraction, default=0.7)
     ap.add_argument("--lead", type=lead_seconds, default=1.0)
-    ap.add_argument("--fps", type=positive_int, default=30)
+    ap.add_argument("--fps", type=positive_int, help="no effect, kept for old scripts: every frame is measured")
     ap.add_argument("--grid", type=grid_size, default="32x18")
     ap.add_argument("--skip-captions", action="store_true")
     ap.add_argument("--skip-flash", action="store_true")
@@ -167,6 +185,8 @@ def main(argv=None):
     a = ap.parse_args(argv)
     if a.skip_captions and a.skip_flash:
         ap.error("--skip-captions and --skip-flash together leave nothing to check")
+    if a.fps:
+        print("note: --fps has no effect: every frame is measured", file=sys.stderr)
     mqa.need("ffmpeg")
     info = mqa.probe(a.video)
     results = []
@@ -182,7 +202,7 @@ def main(argv=None):
     else:
         for r in results:
             print("%s %s %s" % ("PASS" if r["passed"] else "FAIL", r["criterion"], "; ".join(r.get("problems", [])) or r.get("note", "") or
-                                ("" if "worst_area" not in r else "no flashing detected" if r["at_seconds"] is None else "worst flashing area %.0f%% at %ss" % (r["worst_area"] * 100, r["at_seconds"]))))
+                                ("" if "worst_area" not in r else "no flashing detected" if r["at_seconds"] is None else "worst flashing area about %.0f%% of a 10-degree field at %ss" % (r["worst_area"] * 100, r["at_seconds"]))))
     return 0 if ok else 1
 
 

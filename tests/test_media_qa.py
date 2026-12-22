@@ -1,9 +1,10 @@
-import importlib.util, json, os, shutil, subprocess, sys, tempfile, unittest
+import argparse, importlib.machinery, importlib.util, io, json, math, os, re, shutil, subprocess, sys, tempfile, types, unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "lib"))
-import mqa  # noqa: E402
+import flash, mqa  # noqa: E402
 from flash import FlashDetector  # noqa: E402
 
 HAVE_FFMPEG = bool(shutil.which("ffmpeg") and shutil.which("ffprobe"))
@@ -20,8 +21,20 @@ def tool(name, *args, **kw):
     return subprocess.run([sys.executable, str(ROOT / "bin" / name), *map(str, args)], capture_output=True, text=True, **kw)
 
 
+# ffmpeg 5.1 renamed the option
+PASSTHROUGH = ("-fps_mode" if HAVE_FFMPEG and "-fps_mode" in subprocess.run(["ffmpeg", "-v", "error", "-h", "long"], capture_output=True, text=True).stdout
+               else "-vsync", "passthrough")
+
+
 def reject_json_constant(value):
     raise ValueError("invalid JSON constant: %s" % value)
+
+
+# for a fake ffmpeg: 30 black 32x18 frames in one second, with their times
+ONE_SECOND = """for i in 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29; do
+echo "frame:$i pts:$((i * 33333)) pts_time:0"; done | tee frames.txt > ticks.txt
+head -c 17280 /dev/zero
+"""
 
 
 class Cues(unittest.TestCase):
@@ -82,6 +95,162 @@ class FlashLogic(unittest.TestCase):
     def test_bright_pair_is_not_a_flash(self):
         series = ([0.85] + [0.99]) * 15  # darker image is not below 0.8
         self.assertTrue(self.run_series(series)["passed"])
+
+    def test_gradual_fade_is_counted(self):
+        # 4 Hz sine sampled at 240 fps: no step between samples reaches 0.10, but every swing does
+        series = [0.5 + 0.5 * math.sin(2 * math.pi * 4 * i / 240.0) for i in range(480)]
+        self.assertFalse(self.run_series(series, fps=240)["passed"])
+
+    def test_flash_around_the_first_level_is_counted(self):
+        # each side of the flash is less than 0.10 away from the picture it starts from, but 0.17 from the other side
+        self.assertFalse(self.run_series([0.29] * 60 + [0.21, 0.21, 0.38, 0.38] * 15)["passed"])
+
+    def test_soft_wave_around_the_first_level_is_counted(self):
+        series = [0.40 + 0.09 * math.sin(2 * math.pi * 5 * i / 60.0) for i in range(120)]
+        self.assertFalse(self.run_series(series, fps=60)["passed"])
+
+    def test_slow_light_changes_and_three_soft_flashes_pass(self):
+        three = [0.21 if i % 10 < 5 else 0.38 for i in range(90)]
+        wave = [0.40 + 0.09 * math.sin(2 * math.pi * 3 * i / 60.0) for i in range(180)]
+        drift = [0.2 + 0.5 * i / 300.0 for i in range(300)]
+        fade = [0.5 * max(0.0, 1 - i / 20.0) for i in range(60)]
+        weak = [0.29] * 30 + [0.25, 0.25, 0.34, 0.34] * 15  # 0.09 from side to side
+        for name, series, fps in (("three", [0.29] * 60 + three, 30), ("wave", wave, 60), ("drift", drift, 30), ("fade", fade, 30), ("weak", weak, 30)):
+            # times in whole frames, as the tool uses whole microseconds: seconds as fractions would round
+            self.assertTrue(self.run_series(series, fps=1, window=fps)["passed"], name)
+
+
+class FlashArea(unittest.TestCase):
+    """WCAG 2.3.1 limits flashing to 25 % of any 10 degree visual field, which its Note 1 estimates as a
+    341 x 256 pixel rectangle anywhere on a 1024 x 768 screen. No media is made: ffmpeg's output is faked."""
+
+    @classmethod
+    def setUpClass(cls):
+        loader = importlib.machinery.SourceFileLoader("video_a11y_check", str(ROOT / "bin" / "video-a11y-check"))
+        cls.cli = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+        loader.exec_module(cls.cli)
+
+    def check(self, hot, width=1024, height=768, grid=(32, 18), **stream):
+        """2 s at 30 fps where the blocks (column, row) in hot flash 5 times per second over black.
+        They flash white, or the gray level given if hot is a dict."""
+        levels = hot if isinstance(hot, dict) else dict.fromkeys(hot, 255)
+        lit = bytes(levels.get((x, y), 0) for y in range(grid[1]) for x in range(grid[0]))
+        raw = b"".join(lit if i // 3 % 2 else bytes(len(lit)) for i in range(60))
+
+        def ffmpeg(cmd, cwd, **kw):
+            for name in ("frames.txt", "ticks.txt"):
+                Path(cwd, name).write_text("".join("frame:%d pts:%d pts_time:0\nk=1\n" % (i, i * 1000000 // 30) for i in range(60)))
+            return types.SimpleNamespace(stdout=io.BytesIO(raw), wait=lambda: 0)
+        info = {"streams": [dict(stream, codec_type="video", width=width, height=height, duration="2.0")]}
+        with mock.patch.object(self.cli.subprocess, "Popen", side_effect=ffmpeg), mock.patch.object(self.cli.mqa, "sync_option", return_value="-vsync"):
+            return self.cli.check_flashes("fake.mp4", info, argparse.Namespace(grid=grid))
+
+    def rect(self, col, row, cols, rows):
+        return {(x, y) for x in range(col, col + cols) for y in range(row, row + rows)}
+
+    def averaged(self, left, top, right, bottom, gray, side):
+        """Gray level of each square block of `side` pixels when that pixel rectangle is lit over black."""
+        def part(lo, hi, block):
+            return max(0, min(hi, (block + 1) * side) - max(lo, block * side)) / float(side)
+        return {(x, y): int(gray * part(left, right, x) * part(top, bottom, y) + 0.5)
+                for x in range(1920 // side) for y in range(1080 // side)}
+
+    def test_blocks_covered_in_part_count(self):
+        # 33 % of the 639 x 480 px field, but only 20 whole blocks of 60 px (23 %): the rest of it falls on the edges
+        for gray in (255, 96):  # white, and a swing just above 0.10
+            r = self.check(self.averaged(40, 40, 679, 200, gray, 60), 1920, 1080)
+            self.assertFalse(r["passed"], (gray, r))
+
+    def test_finer_grid_clears_a_small_area(self):
+        # 16 % of the field: the default grid rounds it up past 25 %, a finer one does not
+        r = self.check(self.averaged(40, 40, 340, 200, 255, 20), 1920, 1080, grid=(96, 54))
+        self.assertTrue(r["passed"], r)
+
+    def test_faint_changes_only_count_at_the_edge_of_a_flash(self):
+        hot = dict.fromkeys(self.rect(2, 2, 7, 5), 1)           # one gray level of noise around it
+        hot.update(dict.fromkeys(self.rect(3, 3, 5, 3), 255))   # 15 blocks of the 64 in a field
+        hot.update(dict.fromkeys(self.rect(10, 3, 3, 3), 40))   # below 0.10, same field, not touching it
+        r = self.check(hot)
+        self.assertTrue(r["passed"], r)
+
+    def test_field_larger_than_the_picture(self):
+        self.assertFalse(self.check(self.rect(0, 0, 1, 1), grid=(1, 1))["passed"])
+        # 4000 x 400 is 102 px high on the assumed screen, so a field is 10.7 x 45 blocks and only 18 rows exist
+        self.assertFalse(self.check(self.rect(5, 0, 10, 18), 4000, 400)["passed"])  # 38 %
+        self.assertTrue(self.check(self.rect(5, 0, 6, 18), 4000, 400)["passed"])    # 23 %
+
+    def test_one_full_visual_field_fails_wherever_it_is(self):
+        # 11 x 6 blocks of 32 x 42.7 px = 341 x 256 px: the whole field, but only 11 % of the frame
+        for col, row in ((0, 0), (10, 7), (21, 12)):
+            r = self.check(self.rect(col, row, 11, 6))
+            self.assertFalse(r["passed"], (col, row, r))
+
+    def test_less_than_a_quarter_of_the_field_passes(self):
+        # 15 blocks of the 64 in a field, alone or repeated further apart than one field
+        corners = [self.rect(c, r, 5, 3) for c in (0, 27) for r in (0, 15)]
+        self.assertTrue(self.check(corners[0])["passed"])
+        self.assertTrue(self.check(set().union(*corners))["passed"])
+
+    def test_field_follows_the_displayed_shape(self):
+        hot = self.rect(3, 3, 5, 5)  # 29 % of the field in landscape 16:9, 16 % in portrait 9:16
+        wide = self.check(hot, 1920, 1080)
+        self.assertFalse(wide["passed"], wide)
+        self.assertTrue(self.check(hot, 1080, 1920)["passed"])
+        self.assertTrue(self.check(hot, 1920, 1080, side_data_list=[{"rotation": -90}])["passed"])
+        anamorphic = self.check(hot, 1440, 1080, sample_aspect_ratio="4:3")
+        self.assertEqual(anamorphic["worst_area"], wide["worst_area"])
+
+
+class Docs(unittest.TestCase):
+    def read(self, *names):
+        return [(n, (ROOT / n).read_text(encoding="utf-8")) for n in names]
+
+    def test_install_command_can_be_pasted(self):
+        for name, text in self.read("README.md", "README.es.md"):
+            self.assertIn("git clone https://github.com/mateopinto56-go/media-qa.git && cd media-qa\n", text, name)
+
+    def test_dynamic_loudnorm_fallback_is_documented(self):
+        for name, text in self.read("README.md", "README.es.md", "bin/audio-loudness"):
+            self.assertRegex(text, r"dynamic mode|modo dinámico", name)
+
+    def test_flash_sampling_is_documented(self):
+        self.assertNotIn("sampling rate", flash.__doc__)  # there is none: every frame is measured
+        for name, text in self.read("README.md", "README.es.md"):
+            self.assertRegex(text, r"Every frame of the video is measured|Se miden todos los cuadros", name)
+            self.assertRegex(text, r"`--fps`[^.]*(no effect|no hace nada)", name)
+        for name, text in self.read("README.md", "README.es.md", "lib/flash.py"):
+            self.assertRegex(text, r"(?i)interlaced|entrelazado", name)
+
+    def test_full_screen_on_an_ordinary_monitor_is_a_documented_limit(self):
+        for name, text in self.read("README.md", "README.es.md", "lib/flash.py"):
+            self.assertIn("1920 x 1080", text, name)
+
+    def test_false_alarms_from_motion_next_to_a_flash_are_documented(self):
+        for name, text in self.read("README.md", "README.es.md", "lib/flash.py"):
+            self.assertNotIn("same rhythm", text, name)
+            self.assertRegex(text, r"camera shake|cámara en mano|other motion next to a flash", name)
+
+    def test_faint_edges_of_bright_flashes_are_a_documented_limit(self):
+        for name, text in self.read("README.md", "README.es.md", "lib/flash.py"):
+            self.assertRegex(text, r"about a sixth|un sexto", name)
+
+    def test_minimum_python_is_the_same_everywhere(self):
+        found = {re.search(r"Python (3\.\d+)", text).group(1) for _, text in self.read("README.md", "README.es.md", "CONTRIBUTING.md")}
+        self.assertEqual(found, {"3.8"})
+
+    def test_readmes_point_to_both_places_with_flash_limits(self):
+        for (name, text), section in zip(self.read("README.md", "README.es.md"), ("Limits", "Límites")):
+            line = next(l for l in text.splitlines() if "`lib/flash.py`" in l)
+            self.assertNotRegex(line, r"Full details and limits|Los detalles y límites", name)
+            self.assertRegex(line, r"`lib/flash\.py`; .*\b%s\b" % section, name)
+            self.assertIn("\n## %s\n" % section, text, name)
+
+    def test_readmes_name_the_sample_file_and_how_to_use_it(self):
+        for name, text in self.read("README.md", "README.es.md"):
+            line = next(l for l in text.splitlines() if "`examples/" in l)
+            sample = re.search(r"`(examples/[^`]*)`", line).group(1)
+            self.assertTrue((ROOT / sample).is_file(), "%s: %s" % (name, sample))
+            self.assertIn("`--captions`", line, name)
 
 
 @unittest.skipUnless(HAVE_FFMPEG, "ffmpeg not installed")
@@ -261,6 +430,22 @@ class AudioCli(unittest.TestCase):
                            capture_output=True, text=True)
         return int(r.stdout.strip())
 
+    def test_output_that_is_an_input_under_another_name_is_refused(self):
+        (TMP / "sub").mkdir(exist_ok=True)
+        for cmd in ("normalize", "mix"):
+            for kind in ("dotted", "symlink", "hard link"):
+                src = TMP / ("own-%s-%s.wav" % (cmd, kind))
+                src.write_bytes(self.quiet.read_bytes())
+                out = TMP / ("own-%s-%s-out.wav" % (cmd, kind))
+                if kind == "dotted": out = "%s/sub/../%s" % (TMP, src.name)
+                elif kind == "symlink": out.symlink_to(src)
+                else: os.link(src, out)
+                inputs = [src] if cmd == "normalize" else [self.loud, src]
+                with self.subTest(cmd=cmd, kind=kind):
+                    r = tool("audio-loudness", cmd, *inputs, out)
+                    self.assertEqual(src.read_bytes(), self.quiet.read_bytes(), "the source was overwritten")
+                    self.assertEqual(r.returncode, 2, r.stdout); self.assertIn("same file", r.stderr)
+
     def test_normalize_keeps_sample_rate(self):
         out = TMP / "rate.wav"
         self.assertEqual(tool("audio-loudness", "normalize", self.quiet, out).returncode, 0)
@@ -271,6 +456,7 @@ class AudioCli(unittest.TestCase):
         out = TMP / "mixrate.wav"
         self.assertEqual(tool("audio-loudness", "mix", self.loud, self.quiet, out).returncode, 0)
         self.assertEqual(self.rate(out), 48000)
+
     def test_measure_json_is_strict_for_a_silent_file(self):
         r = tool("audio-loudness", "measure", self.silent, "--json")
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -357,6 +543,64 @@ class UnknownDuration(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
 
+@unittest.skipUnless(HAVE_FFMPEG, "ffmpeg not installed")
+class FlashSampling(unittest.TestCase):
+    """The verdict must come from every picture of the file: sampling fewer can turn a flash into a still picture."""
+
+    def video(self, name, rate, hz, seconds=2, *args):
+        """Full-frame black and white square wave of hz flashes per second; hz 0 is plain gray."""
+        lum = "if(lt(mod(floor(N*%d/%d),2),1),0,255)" % (2 * hz, rate) if hz else "128"
+        ff("-f", "lavfi", "-i", "color=c=black:s=64x64:r=%d:d=%s,geq=lum='%s':cb=128:cr=128" % (rate, seconds, lum),
+           "-c:v", "mpeg4", "-q:v", "2", *args, TMP / name)
+        return TMP / name
+
+    def check(self, video, code, *args):
+        r = tool("video-a11y-check", video, "--skip-captions", *args)
+        self.assertEqual(r.returncode, code, "%s %s\n%s%s" % (video.name, args, r.stdout, r.stderr))
+        return r
+
+    def test_low_fps_never_hides_a_flash(self):
+        for hz in (5, 15):
+            video = self.video("flash%d.mp4" % hz, 30, hz)
+            for fps in (1, 5, 6, 8, 10, 15, 30):
+                self.check(video, 1, "--fps", fps)
+
+    def test_default_sees_flashes_of_50_and_60_fps_video(self):
+        for rate in (50, 60):
+            self.check(self.video("fast%d.mp4" % rate, rate, rate // 2), 1)
+
+    def test_flash_in_the_fast_part_of_a_variable_rate_video(self):
+        # five seconds at 1 picture per second, then one at 60: the average rate says 11 pictures per second
+        video = TMP / "vfr.mkv"
+        ff("-f", "lavfi", "-i", "color=c=black:s=64x64:r=60:d=6,geq=lum='if(gte(T,5)*mod(N,2),255,0)':cb=128:cr=128,"
+           "select='gte(t,5)+not(mod(n,60))'", "-c:v", "mpeg4", "-q:v", "2", *PASSTHROUGH, video)
+        self.check(video, 1)
+        self.check(video, 1, "--fps", 11)
+
+    def test_flash_around_the_first_gray(self):
+        # two seconds of still gray, then the whole picture between 0.21 and 0.38 of luminance, 7.5 times per second
+        video = TMP / "around.mkv"
+        ff("-f", "lavfi", "-i", "color=c=gray:s=160x90:r=30:d=4,geq=lum='if(lt(T,2),143,if(lt(mod(N,4),2),124,158))':cb=128:cr=128", "-c:v", "ffv1", video)
+        self.check(video, 1)
+
+    def test_three_flashes_per_second_pass_at_any_rate(self):
+        for rate in (24, 30, 60):
+            self.check(self.video("three%d.mkv" % rate, rate, 3, 3), 0)
+
+    def test_picture_size_that_changes_halfway(self):
+        for name, hz, code in (("calm", 0, 0), ("flash", 5, 1)):
+            whole = TMP / ("sizes-%s.ts" % name)
+            whole.write_bytes(self.video("small-%s.ts" % name, 30, 0).read_bytes()
+                              + self.video("large-%s.ts" % name, 30, hz, 2, "-vf", "scale=128:96", "-output_ts_offset", "2").read_bytes())
+            r = self.check(whole, code, "--json")
+            self.assertEqual(json.loads(r.stdout)["checks"][0]["frames"], 120)
+
+    def test_still_picture_at_the_end_is_not_a_truncated_file(self):
+        video = TMP / "still-end.mp4"
+        ff("-f", "lavfi", "-i", "color=c=gray:s=64x64:r=10:d=6", "-vf", "select='lt(t,1)+eq(n,50)'", "-c:v", "mpeg4", *PASSTHROUGH, video)
+        self.check(video, 0)
+
+
 @unittest.skipUnless(HAVE_FFMPEG and os.name == "posix", "ffmpeg not installed or no sh")
 class FailingFfmpeg(unittest.TestCase):
     @classmethod
@@ -390,12 +634,17 @@ class FailingFfmpeg(unittest.TestCase):
         env = self.fake("printf '1\\n00:00:00,000 --> 00:00:01,000\\nhi\\n'\nexit 1\n")
         self.assert_error(tool("video-a11y-check", self.video, "--skip-flash", "--speech", "0:1", env=env))
 
+    def test_frames_without_times_are_not_a_pass(self):
+        for times in ("", "echo 'frame:0 pts:NOPTS pts_time:NOPTS' > frames.txt\n", "printf 'frame:0 pts:5\\nframe:1 pts:3\\n' > frames.txt\n"):
+            env = self.fake(times + "head -c %d /dev/zero\n" % (576 * max(1, times.count("frame:"))))
+            self.assert_error(tool("video-a11y-check", self.video, "--skip-captions", env=env))
+
     def test_loudness_failure(self):
         body = ("echo '{\"input_i\":\"-14\",\"input_tp\":\"-2\",\"input_lra\":\"1\",\"input_thresh\":\"-24\",\"target_offset\":\"0\"}' >&2\nexit 1\n")
         self.assert_error(tool("audio-loudness", "check", self.video, env=self.fake(body)))
 
     def test_warnings_with_exit_0_are_not_errors(self):
-        env = self.fake("echo 'File ended prematurely' >&2\nhead -c 17280 /dev/zero\n")
+        env = self.fake("echo 'File ended prematurely' >&2\n" + ONE_SECOND)
         r = tool("video-a11y-check", self.video, "--skip-captions", env=env)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
@@ -431,7 +680,7 @@ class TruncatedVideo(unittest.TestCase):
         video = TMP / "partial.mp4"
         ff(*self.PICTURE, "-c:v", "mpeg4", video)
         d = Path(tempfile.mkdtemp())
-        (d / "ffmpeg").write_text("#!/bin/sh\nhead -c 17280 /dev/zero\n")  # 1 s of 4 s
+        (d / "ffmpeg").write_text("#!/bin/sh\n" + ONE_SECOND)  # 1 s of 4 s
         (d / "ffmpeg").chmod(0o755)
         self.assert_truncated(self.flash(video, env=dict(os.environ, PATH=str(d) + os.pathsep + os.environ["PATH"])))
 
@@ -441,7 +690,7 @@ class TruncatedVideo(unittest.TestCase):
             r = self.flash(TMP / name)
             self.assertEqual(r.returncode, 0, name + r.stdout + r.stderr)
 
-    def test_low_sampling_rate_passes(self):
+    def test_steady_video_passes_with_a_low_fps(self):
         video = TMP / "odd.mp4"
         ff("-f", "lavfi", "-i", "color=c=gray:s=64x64:r=10:d=4.4", "-c:v", "mpeg4", video)
         r = self.flash(video, "--fps", "1")
