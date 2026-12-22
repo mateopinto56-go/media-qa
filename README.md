@@ -35,7 +35,7 @@ Without `--captions`, `video-a11y-check` uses `talk.srt` or `talk.vtt` next to t
 
 The media and caption file names (`talk.mp4`, `subs.vtt`, `raw.wav`, `voice.wav`, ...) stand for your own files; the repository ships no media. In `normalize` and `mix` the last file name is the output. A passing check may print only `PASS` and the criterion number (for example `PASS 1.2.2`).
 
-Exit codes: `0` passed, `1` failed, `2` error. `examples/talk.example.srt` is a sample caption file; pass it with `--captions`.
+Exit codes: `0` passed, `1` failed, `2` error. The limits of a check must be finite numbers: `nan` and `inf` are errors, because they would switch a check off. To leave one out on purpose, give a large number, such as `--tolerance 1000`. `examples/talk.example.srt` is a sample caption file; pass it with `--captions`.
 
 ## How the checks are defined
 
