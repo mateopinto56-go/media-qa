@@ -273,5 +273,19 @@ class AudioCli(unittest.TestCase):
         self.assertLess(abs(self.lufs(out) + 16), 1.5)
 
 
+
+@unittest.skipUnless(HAVE_FFMPEG, "ffmpeg not installed")
+class BadInputs(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tone = TMP / "tone.wav"
+        ff("-f", "lavfi", "-i", "sine=f=440:d=1", cls.tone)
+
+    def test_missing_captions_file_is_error_exit(self):
+        r = tool("video-a11y-check", self.tone, "--captions", TMP / "nope.srt")
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("cannot read", r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
+
 if __name__ == "__main__":
     unittest.main()

@@ -23,8 +23,11 @@ import subprocess  # noqa: E402
 
 def find_captions(video, explicit, info):
     if explicit:
-        with open(explicit, errors="replace") as fh:
-            return mqa.parse_cues(fh.read()), explicit
+        try:
+            with open(explicit, errors="replace") as fh:
+                return mqa.parse_cues(fh.read()), explicit
+        except OSError as e:
+            mqa.die("error: cannot read %s: %s" % (explicit, e.strerror))
     base = os.path.splitext(video)[0]
     for ext in (".srt", ".vtt"):
         if os.path.exists(base + ext):
