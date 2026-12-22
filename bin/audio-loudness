@@ -9,7 +9,8 @@
 normalize measures first and then applies the measured values. The gain is linear when ffmpeg allows it;
 if it would exceed the true-peak limit, or the source loudness range is above --lra or measures 0, loudnorm falls back to
 dynamic mode (the gain changes over time) and no warning is printed. mix lowers the music with a sidechain compressor
-keyed by the voice, sums both, and normalizes the result in the same way, with a loudness range of 11.
+keyed by the voice, sums both, and normalizes the result in the same way, with a loudness range of 11. The mix lasts as long
+as the longer of the two; to end it with the voice, cut the music first.
 In check, --tolerance inf and --max-true-peak inf mean no limit; nan is an error.
 Exit codes: 0 ok, 1 check failed, 2 error.
 """
@@ -60,7 +61,11 @@ def normalize(src, dst, lufs, tp, lra):
 
 
 def mix(voice, music, dst, music_db, lufs, tp):
-    graph = ("[1:a]volume=%sdB[m];[0:a]asplit=2[v1][v2];[m][v1]sidechaincompress=threshold=0.04:ratio=8:attack=20:release=500[d];"
+    voice_seconds, music_seconds = (mqa.duration(mqa.probe(p)) for p in (voice, music))
+    if 0 < voice_seconds < music_seconds - 0.5:
+        print("note: the music is longer than the voice, so the output lasts %.1fs and not %.1fs" % (music_seconds, voice_seconds), file=sys.stderr)
+    # apad: without it the compressor, and the music with it, stops where the voice ends
+    graph = ("[1:a]volume=%sdB[m];[0:a]asplit=2[v0][v2];[v0]apad[v1];[m][v1]sidechaincompress=threshold=0.04:ratio=8:attack=20:release=500[d];"
              "[d][v2]amix=inputs=2:normalize=0:duration=longest" % music_db)
     m = measure(voice, filter_complex=graph, extra_inputs=("-i", music))
     full = graph + "," + loudnorm_filter(m, lufs, tp, 11)

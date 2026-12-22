@@ -35,6 +35,8 @@ Without `--captions`, `video-a11y-check` uses `talk.srt` or `talk.vtt` next to t
 
 The media and caption file names (`talk.mp4`, `subs.vtt`, `raw.wav`, `voice.wav`, ...) stand for your own files; the repository ships no media. In `normalize` and `mix` the last file name is the output. A passing check may print only `PASS` and the criterion number (for example `PASS 1.2.2`).
 
+`mix` lasts as long as the longer of its two inputs. To end it with the voice, cut the music first: `ffmpeg -i music.wav -t 20 bed.wav` for a voice of 20 seconds.
+
 Exit codes: `0` passed, `1` failed, `2` error. In `--tolerance`, `--max-true-peak` and `--lead`, `inf` means no limit; `nan` is an error, because it would switch a check off without saying so. `examples/talk.example.srt` is a sample caption file; pass it with `--captions`.
 
 ## How the checks are defined
