@@ -557,6 +557,21 @@ class AudioCli(unittest.TestCase):
         only_music = "highpass=f=4000:p=2,highpass=f=4000:p=2,"
         self.assertGreater(self.peak(out, only_music + "atrim=7:9"), self.peak(out, only_music + "atrim=1:3") + 6)
 
+    def test_missed_target_is_reported(self):
+        # quiet sound with short loud peaks: the true-peak limit does not leave room for the gain
+        src, out = TMP / "peaky.wav", TMP / "peaky-out.wav"
+        ff("-f", "lavfi", "-i", "aevalsrc='(if(lt(mod(t,10),5),0.05,0.012)+if(lt(mod(t,5),0.01),0.6,0))*sin(2*PI*440*t)':s=48000:d=40", src)
+        r = tool("audio-loudness", "normalize", src, out)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(tool("audio-loudness", "check", out, "--max-true-peak", "0").returncode, 1)
+        said = float(re.search(r"warning: the output measures about (-?[\d.]+) LUFS, not the -14\.0 asked for", r.stderr).group(1))
+        self.assertAlmostEqual(said, self.lufs(out), delta=0.5)
+
+    def test_reached_target_has_no_warning(self):
+        for args in (("normalize", self.quiet), ("mix", self.loud, self.quiet)):
+            r = tool("audio-loudness", *args, TMP / "reached.wav")
+            self.assertEqual((r.returncode, r.stderr), (0, ""))
+
     def test_check_still_applies_the_true_peak_limit_without_loudness(self):
         # Shorter than the 400 ms gating block, so there is no integrated
         # loudness, but the burst has a finite true peak that is over the limit.

@@ -8,9 +8,10 @@
 
 normalize measures first and then applies the measured values. The gain is linear when ffmpeg allows it;
 if it would exceed the true-peak limit, or the source loudness range is above --lra or measures 0, loudnorm falls back to
-dynamic mode (the gain changes over time) and no warning is printed. mix lowers the music with a sidechain compressor
+dynamic mode (the gain changes over time) without saying so. mix lowers the music with a sidechain compressor
 keyed by the voice, sums both, and normalizes the result in the same way, with a loudness range of 11. The mix lasts as long
 as the longer of the two; to end it with the voice, cut the music first.
+If the result is more than 1 LUFS away from --lufs, both print a warning on stderr and still exit 0.
 In check, --tolerance inf and --max-true-peak inf mean no limit; nan is an error.
 Exit codes: 0 ok, 1 check failed, 2 error.
 """
@@ -49,15 +50,23 @@ def sample_rate(path):
 
 
 def loudnorm_filter(m, lufs, tp, lra):
-    return ("loudnorm=I=%s:TP=%s:LRA=%s:measured_I=%s:measured_TP=%s:measured_LRA=%s:measured_thresh=%s:offset=%s:linear=true"
+    return ("loudnorm=I=%s:TP=%s:LRA=%s:measured_I=%s:measured_TP=%s:measured_LRA=%s:measured_thresh=%s:offset=%s:linear=true:print_format=json"
             % (lufs, tp, lra, m["lufs"], m["true_peak_db"], m["lra"], m["threshold"], m["_offset"]))
+
+
+def write(args, dst, lufs):
+    r = mqa.run(["ffmpeg", "-nostdin", "-y", "-hide_banner", *args, dst])
+    if r.returncode:
+        mqa.die("error: ffmpeg failed: %s" % r.stderr.strip()[-300:])
+    got = re.search(r'"output_i"\s*:\s*"(-?[\d.]+)"', r.stderr)
+    if got and abs(float(got.group(1)) - lufs) > 1.0:
+        print("warning: the output measures about %.1f LUFS, not the %.1f asked for: loudnorm could not reach it within the true-peak and loudness-range limits"
+              % (float(got.group(1)), lufs), file=sys.stderr)
 
 
 def normalize(src, dst, lufs, tp, lra):
     m = measure(src)
-    r = mqa.run(["ffmpeg", "-nostdin", "-y", "-hide_banner", "-i", src, "-vn", "-af", loudnorm_filter(m, lufs, tp, lra), "-ar", sample_rate(src), dst])
-    if r.returncode:
-        mqa.die("error: ffmpeg failed: %s" % r.stderr.strip()[-300:])
+    write(["-i", src, "-vn", "-af", loudnorm_filter(m, lufs, tp, lra) , "-ar", sample_rate(src)], dst, lufs)
 
 
 def mix(voice, music, dst, music_db, lufs, tp):
@@ -69,9 +78,7 @@ def mix(voice, music, dst, music_db, lufs, tp):
              "[d][v2]amix=inputs=2:normalize=0:duration=longest" % music_db)
     m = measure(voice, filter_complex=graph, extra_inputs=("-i", music))
     full = graph + "," + loudnorm_filter(m, lufs, tp, 11)
-    r = mqa.run(["ffmpeg", "-nostdin", "-y", "-hide_banner", "-i", voice, "-i", music, "-filter_complex", full, "-ar", sample_rate(voice), dst])
-    if r.returncode:
-        mqa.die("error: ffmpeg failed: %s" % r.stderr.strip()[-300:])
+    write(["-i", voice, "-i", music, "-filter_complex", full, "-ar", sample_rate(voice)], dst, lufs)
 
 
 def main(argv=None):
