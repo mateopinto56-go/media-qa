@@ -9,6 +9,8 @@ Dos comprobaciones de calidad de vídeo y audio por línea de comandos, sin depe
 | `bin/video-a11y-check` | Comprobaciones mecánicas de dos criterios WCAG 2.x: **1.2.2 Subtítulos (pregrabado)** (¿los subtítulos cubren el habla?) y **2.3.1 Tres destellos o por debajo del umbral** (análisis de destellos de luminancia por bloques en ventanas de 1 segundo). |
 | `bin/audio-loudness` | Mide la sonoridad en LUFS, la compara con un objetivo y un límite de pico real, normaliza en dos pasadas (`loudnorm` lineal) y mezcla voz sobre música con ducking por sidechain. |
 
+> **Problema conocido (22 de diciembre de 2026):** `video-a11y-check` puede aprobar un vídeo con destellos peligrosos. Pasa cuando mira menos cuadros por segundo de los que tiene el vídeo (vídeos de 50 y 60 fps con el valor de fábrica, o un `--fps` bajo) y cuando el parpadeo sube y baja alrededor del brillo del primer cuadro sin alejarse mucho de él. No te fíes de un `PASS 2.3.1` hasta que este aviso desaparezca y, entonces, vuelve a comprobar tus vídeos.
+
 ## Instalación
 
 ```sh
