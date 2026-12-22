@@ -574,6 +574,51 @@ class UnknownDuration(unittest.TestCase):
 
 
 @unittest.skipUnless(HAVE_FFMPEG, "ffmpeg not installed")
+class AudioSpan(unittest.TestCase):
+    """The picture lasts 10 s; only the part with sound can hold speech."""
+
+    def check(self, name, cues, *audio):
+        video, srt = TMP / name, TMP / (name + ".srt")
+        ff("-f", "lavfi", "-i", "color=c=gray:s=64x64:r=10:d=10", *audio, "-c:v", "mpeg4", "-c:a", "aac", video)
+        srt.write_text("1\n00:00:%s,000 --> 00:00:%s,000\nWords\n" % cues)
+        return self.captions(video, srt)
+
+    def captions(self, video, srt):
+        r = tool("video-a11y-check", video, "--captions", srt, "--skip-flash", "--json")
+        self.assertIn(r.returncode, (0, 1), r.stderr)
+        return json.loads(r.stdout)["checks"][0]
+
+    def test_picture_after_the_sound_is_not_speech(self):
+        for ext in ("mp4", "mov", "mkv"):
+            res = self.check("short-audio." + ext, ("00", "04"), "-f", "lavfi", "-i", "sine=d=4")
+            self.assertTrue(res["passed"], res)
+            self.assertAlmostEqual(res["speech_seconds"], 4, delta=0.1)
+
+    def test_picture_before_the_sound_is_not_speech(self):
+        res = self.check("late-audio.mp4", ("05", "10"), "-itsoffset", "5", "-f", "lavfi", "-i", "sine=d=5")
+        self.assertTrue(res["passed"], res)
+        self.assertAlmostEqual(res["speech_seconds"], 5, delta=0.1)
+
+    def test_speech_without_cues_still_fails(self):
+        for name, cues, seconds in (("half.mp4", ("00", "02"), 8), ("over-the-silent-part.mp4", ("01", "10"), 2)):
+            res = self.check(name, cues, "-f", "lavfi", "-i", "sine=d=%d" % seconds)
+            self.assertFalse(res["passed"], res)
+
+    def test_longest_audio_stream_sets_the_end(self):
+        res = self.check("two-audios.mp4", ("00", "04"), "-f", "lavfi", "-i", "sine=d=4", "-f", "lavfi", "-i", "sine=d=9", "-map", "0", "-map", "1", "-map", "2")
+        self.assertFalse(res["passed"], res)
+
+    def test_sound_lost_in_a_damaged_file_still_counts(self):
+        whole, half, srt = TMP / "sound.mp4", TMP / "cut-sound.mp4", TMP / "cut-sound.srt"
+        ff("-f", "lavfi", "-i", "testsrc=s=64x64:r=10:d=10", "-f", "lavfi", "-i", "sine=d=10", "-c:v", "mpeg4", "-q:v", "2", "-c:a", "aac", "-movflags", "+faststart", whole)
+        data = whole.read_bytes()
+        half.write_bytes(data[:len(data) // 2])
+        srt.write_text("1\n00:00:00,000 --> 00:00:05,000\nWords\n")
+        res = self.captions(half, srt)
+        self.assertFalse(res["passed"], res)
+
+
+@unittest.skipUnless(HAVE_FFMPEG, "ffmpeg not installed")
 class FlashSampling(unittest.TestCase):
     """The verdict must come from every picture of the file: sampling fewer can turn a flash into a still picture."""
 

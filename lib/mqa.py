@@ -65,10 +65,35 @@ def duration(info):
     return float(info.get("format", {}).get("duration") or 0)
 
 
+# these containers estimate the length of a stream, or give it the length of the longest one
+ESTIMATED = ("asf", "avi", "mpeg", "mpegts")
+
+
+def tag_end(stream):
+    """Matroska/WebM keep the length in a tag that holds the end time. None if there is no such tag."""
+    # exact name first: a DURATION-eng copied over from an earlier mux can be stale
+    tags = stream.get("tags", {})
+    tag = tags.get("DURATION") or next((v for k, v in tags.items() if k.upper().split("-")[0] == "DURATION"), "")
+    m = re.match(r"(\d+):(\d\d):(\d\d(?:\.\d+)?)$", tag)
+    return int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3)) if m else None
+
+
+def audio_span(info):
+    """(start, end) of the sound in the time of the file, as declared; end is None if some audio stream does not say."""
+    if info.get("format", {}).get("format_name") in ESTIMATED:
+        return 0.0, None
+    zero = float(info.get("format", {}).get("start_time") or 0)
+    starts, ends = [], []
+    for s in info.get("streams", []):
+        if s.get("codec_type") == "audio":
+            starts.append(float(s.get("start_time") or 0))
+            ends.append(starts[-1] + float(s["duration"]) if s.get("duration") else tag_end(s))
+    return max(0.0, min(starts, default=0.0) - zero), None if None in ends or not ends else max(ends) - zero
+
+
 def video_duration(info):
     """Seconds of picture the file declares, or 0 if it does not say. Cover art is not picture."""
-    # these containers estimate the length, or give the picture the length of the longest stream
-    if info.get("format", {}).get("format_name") in ("asf", "avi", "mpeg", "mpegts"):
+    if info.get("format", {}).get("format_name") in ESTIMATED:
         return 0
     streams = info.get("streams", [])
     found = []
@@ -78,13 +103,8 @@ def video_duration(info):
         if s.get("duration"):
             found.append(float(s["duration"]))
             continue
-        # Matroska/WebM keep it in a tag that holds the end time, not the length
-        # exact name first: a DURATION-eng copied over from an earlier mux can be stale
-        tags = s.get("tags", {})
-        tag = tags.get("DURATION") or next((v for k, v in tags.items() if k.upper().split("-")[0] == "DURATION"), "")
-        m = re.match(r"(\d+):(\d\d):(\d\d(?:\.\d+)?)$", tag)
-        if m:
-            end = int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3))
+        end = tag_end(s)
+        if end is not None:
             found.append(end - max(0.0, float(s.get("start_time") or 0)))
         elif len(streams) == 1:
             found.append(duration(info) - max(0.0, float(s.get("start_time") or 0)))
@@ -142,18 +162,24 @@ def overlap(a, b):
     return total
 
 
-def speech_ranges(path, total, noise_db=-35, min_silence=0.5):
-    """Speech = everything that is not silence (ffmpeg silencedetect). [] if there is no audio."""
+def speech_ranges(path, info, noise_db=-35, min_silence=0.5):
+    """Speech = all the sound that is not silence (ffmpeg silencedetect). [] if there is no audio."""
     need("ffmpeg")
     r = run(["ffmpeg", "-nostdin", "-i", path, "-vn", "-af", "silencedetect=n=%ddB:d=%s" % (noise_db, min_silence), "-f", "null", "-"])
     if r.returncode:
         die("error: ffmpeg failed: %s" % r.stderr.strip()[-300:])
+    times = re.findall(r"\btime=(\d+):(\d\d):(\d\d(?:\.\d+)?)", r.stderr)
+    decoded = _secs(times[-1][0], times[-1][1], 0, "0") + float(times[-1][2]) if times else 0
+    total = duration(info)
+    first, last = audio_span(info)
     if total <= 0:
-        # live-muxed files (browser recorders) declare no duration: use the decoded time
-        times = re.findall(r"\btime=(\d+):(\d\d):(\d\d(?:\.\d+)?)", r.stderr)
-        total = _secs(times[-1][0], times[-1][1], 0, "0") + float(times[-1][2]) if times else 0
+        total = decoded  # live-muxed files (browser recorders) declare no duration
         if total <= 0:
             die("error: cannot tell how long the audio of %s is: pass --speech START:END" % path)
+    elif last is not None:
+        # The picture can go on after the sound. If less was decoded than declared, the file is damaged:
+        # the lost part still counts as speech, so that the cues cannot pass for what is left.
+        total = min(total, max(last, decoded))
     silences, start = [], None
     for line in r.stderr.splitlines():
         m = re.search(r"silence_start:\s*(-?[\d.]+)", line)
@@ -164,7 +190,7 @@ def speech_ranges(path, total, noise_db=-35, min_silence=0.5):
             silences.append((start, float(m.group(1)))); start = None
     if start is not None:
         silences.append((start, total))
-    speech, pos = [], 0.0
+    speech, pos = [], first
     for s, e in merge(silences):
         if s > pos:
             speech.append((pos, s))

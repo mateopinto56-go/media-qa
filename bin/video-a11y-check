@@ -5,7 +5,7 @@
                          [--grid 32x18] [--skip-captions] [--skip-flash] [--json]
 
   1.2.2 Captions (Prerecorded): captions come from --captions, a sibling NAME.srt / NAME.vtt, or an embedded
-        subtitle stream. Speech is --speech or whatever is not silence (silencedetect, -35 dB). Fails if the first
+        subtitle stream. Speech is --speech or all the sound that is not silence (silencedetect, -35 dB). Fails if the first
         cue starts more than --lead seconds after speech starts, the last cue ends more than --lead seconds before
         speech ends, or the cues cover less than --min-coverage of the speech time.
   2.3.1 Three flashes or below threshold: see lib/flash.py for the exact (approximate) reading.
@@ -46,11 +46,10 @@ def find_captions(video, explicit, info):
 
 
 def check_captions(video, info, a):
-    total = mqa.duration(info)
     if a.speech:
         speech = [a.speech]
     elif any(st.get("codec_type") == "audio" for st in info.get("streams", [])):
-        speech = mqa.speech_ranges(video, total)
+        speech = mqa.speech_ranges(video, info)
     else:
         speech = []
     out = {"criterion": "1.2.2", "speech_seconds": round(sum(e - s for s, e in speech), 2)}
