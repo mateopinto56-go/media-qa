@@ -16,7 +16,7 @@ git clone https://github.com/mateopinto56-go/media-qa.git && cd media-qa
 export PATH="$PWD/bin:$PATH"
 ```
 
-Python 3.8+ y `ffmpeg`/`ffprobe` en el PATH (una compilación con los filtros `loudnorm`, `silencedetect` y `sidechaincompress`, que es lo habitual).
+Python 3.8+ y `ffmpeg`/`ffprobe` en el PATH (una compilación con los filtros `loudnorm`, `silencedetect` y `sidechaincompress`, que ffmpeg incluye por defecto).
 
 ## Ejemplos
 
