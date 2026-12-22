@@ -74,6 +74,8 @@ def speech_ranges(path, total, noise_db=-35, min_silence=0.5):
     """Speech = everything that is not silence (ffmpeg silencedetect). [] if there is no audio."""
     need("ffmpeg")
     r = run(["ffmpeg", "-nostdin", "-i", path, "-vn", "-af", "silencedetect=n=%ddB:d=%s" % (noise_db, min_silence), "-f", "null", "-"])
+    if r.returncode:
+        die("error: ffmpeg failed: %s" % r.stderr.strip()[-300:])
     silences, start = [], None
     for line in r.stderr.splitlines():
         m = re.search(r"silence_start:\s*(-?[\d.]+)", line)

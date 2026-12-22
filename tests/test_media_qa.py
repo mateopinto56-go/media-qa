@@ -292,5 +292,40 @@ class BadInputs(unittest.TestCase):
         self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
         self.assertIn("nothing to check", r.stderr)
 
+@unittest.skipUnless(HAVE_FFMPEG and os.name == "posix", "ffmpeg not installed or no sh")
+class FailingFfmpeg(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.video = TMP / "rc.mkv"
+        srt = TMP / "rc-subs.txt"
+        srt.write_text("1\n00:00:00,000 --> 00:00:01,000\nhi\n")
+        ff("-f", "lavfi", "-i", "color=c=gray:s=64x64:r=10:d=1", "-f", "lavfi", "-i", "sine=d=1", "-f", "srt", "-i", srt,
+           "-c:v", "mpeg4", "-c:a", "aac", "-c:s", "srt", cls.video)
+
+    def fake(self, body):
+        d = Path(tempfile.mkdtemp())
+        (d / "ffmpeg").write_text("#!/bin/sh\n" + body)
+        (d / "ffmpeg").chmod(0o755)
+        return dict(os.environ, PATH=str(d) + os.pathsep + os.environ["PATH"])
+
+    def assert_error(self, r):
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("ffmpeg", r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
+
+    def test_flash_decode_failure(self):
+        # ten black 32x18 frames, then a failure
+        env = self.fake("head -c 5760 /dev/zero\nexit 1\n")
+        self.assert_error(tool("video-a11y-check", self.video, "--skip-captions", env=env))
+
+    def test_silencedetect_failure(self):
+        self.assert_error(tool("video-a11y-check", self.video, "--skip-flash", env=self.fake("exit 1\n")))
+
+    def test_warnings_with_exit_0_are_not_errors(self):
+        env = self.fake("echo 'File ended prematurely' >&2\nhead -c 5760 /dev/zero\n")
+        r = tool("video-a11y-check", self.video, "--skip-captions", env=env)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()

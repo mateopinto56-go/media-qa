@@ -86,7 +86,8 @@ def check_flashes(video, a):
             break
         det.feed(i / float(a.fps), [luminance(b) for b in buf])
         i += 1
-    p.wait()
+    if p.wait():
+        mqa.die("error: ffmpeg failed while decoding %s" % video)
     res = det.result()
     res.update(criterion="2.3.1", frames=i)
     if i == 0:
