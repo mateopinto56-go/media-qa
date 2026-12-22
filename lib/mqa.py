@@ -57,6 +57,18 @@ def video_duration(info):
     return min(found, default=0)
 
 
+def picture_size(info):
+    """(width, height) of the picture as displayed: with the pixel aspect ratio and the rotation that ffmpeg applies."""
+    videos = [s for s in info.get("streams", []) if s.get("codec_type") == "video"]
+    s = next((v for v in videos if not v.get("disposition", {}).get("attached_pic")), videos[0])
+    width, height = s.get("width") or 4, s.get("height") or 3  # unknown: the shape of the assumed screen
+    sar = re.match(r"([1-9]\d*):([1-9]\d*)$", s.get("sample_aspect_ratio", ""))
+    if sar:
+        width = width * int(sar.group(1)) / float(sar.group(2))
+    turn = next((d["rotation"] for d in s.get("side_data_list", []) if "rotation" in d), s.get("tags", {}).get("rotate", 0))
+    return (height, width) if round(float(turn) / 90) % 2 else (width, height)
+
+
 def _secs(h, m, s, ms):
     return int(h or 0) * 3600 + int(m) * 60 + int(s) + int(ms.ljust(3, "0")) / 1000.0
 

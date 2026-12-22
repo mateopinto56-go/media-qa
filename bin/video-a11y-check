@@ -8,7 +8,7 @@
         subtitle stream. Speech is --speech or whatever is not silence (silencedetect, -35 dB). Fails if the first
         cue starts more than --lead seconds after speech starts, the last cue ends more than --lead seconds before
         speech ends, or the cues cover less than --min-coverage of the speech time.
-  2.3.1 Three flashes or below threshold: see lib/flash.py for the exact (conservative) reading.
+  2.3.1 Three flashes or below threshold: see lib/flash.py for the exact (approximate) reading.
 
 This is mechanical help, not a conformance statement: it does not judge caption accuracy, speaker labels or red flashes.
 Exit codes: 0 passed, 1 failed, 2 error.
@@ -17,7 +17,7 @@ import sys; sys.dont_write_bytecode = True
 import argparse, json, os, sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "lib"))
 import mqa  # noqa: E402
-from flash import FlashDetector, luminance  # noqa: E402
+from flash import FlashDetector, luminance, visual_field  # noqa: E402
 import subprocess  # noqa: E402
 
 
@@ -77,7 +77,7 @@ def check_captions(video, info, a):
 def check_flashes(video, info, a):
     gw, gh = a.grid
     n = gw * gh
-    det = FlashDetector(n)
+    det = FlashDetector(n, cols=gw, field=visual_field(*mqa.picture_size(info), gw, gh))
     cmd = ["ffmpeg", "-nostdin", "-v", "error", "-i", video, "-an", "-vf", "fps=%s,scale=%d:%d:flags=area,format=gray" % (a.fps, gw, gh),
            "-f", "rawvideo", "-pix_fmt", "gray", "-"]
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE)
@@ -182,7 +182,7 @@ def main(argv=None):
     else:
         for r in results:
             print("%s %s %s" % ("PASS" if r["passed"] else "FAIL", r["criterion"], "; ".join(r.get("problems", [])) or r.get("note", "") or
-                                ("" if "worst_area" not in r else "no flashing detected" if r["at_seconds"] is None else "worst flashing area %.0f%% at %ss" % (r["worst_area"] * 100, r["at_seconds"]))))
+                                ("" if "worst_area" not in r else "no flashing detected" if r["at_seconds"] is None else "worst flashing area %.0f%% of a 10-degree field at %ss" % (r["worst_area"] * 100, r["at_seconds"]))))
     return 0 if ok else 1
 
 

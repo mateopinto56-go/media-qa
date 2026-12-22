@@ -1,9 +1,10 @@
-import importlib.util, json, os, re, shutil, subprocess, sys, tempfile, unittest
+import argparse, importlib.machinery, importlib.util, io, json, math, os, re, shutil, subprocess, sys, tempfile, types, unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "lib"))
-import mqa  # noqa: E402
+import flash, mqa  # noqa: E402
 from flash import FlashDetector  # noqa: E402
 
 HAVE_FFMPEG = bool(shutil.which("ffmpeg") and shutil.which("ffprobe"))
@@ -79,6 +80,55 @@ class FlashLogic(unittest.TestCase):
         series = ([0.85] + [0.99]) * 15  # darker image is not below 0.8
         self.assertTrue(self.run_series(series)["passed"])
 
+    def test_gradual_fade_is_counted(self):
+        # 4 Hz sine sampled at 240 fps: no step between samples reaches 0.10, but every swing does
+        series = [0.5 + 0.5 * math.sin(2 * math.pi * 4 * i / 240.0) for i in range(480)]
+        self.assertFalse(self.run_series(series, fps=240)["passed"])
+
+
+class FlashArea(unittest.TestCase):
+    """WCAG 2.3.1 limits flashing to 25 % of any 10 degree visual field, which its Note 1 estimates as a
+    341 x 256 pixel rectangle anywhere on a 1024 x 768 screen. No media is made: ffmpeg's output is faked."""
+
+    @classmethod
+    def setUpClass(cls):
+        loader = importlib.machinery.SourceFileLoader("video_a11y_check", str(ROOT / "bin" / "video-a11y-check"))
+        cls.cli = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+        loader.exec_module(cls.cli)
+
+    def check(self, hot, width=1024, height=768, **stream):
+        """2 s at 30 fps where the blocks (column, row) in hot flash 5 times per second over black."""
+        lit = bytes(255 if (x, y) in hot else 0 for y in range(18) for x in range(32))
+        raw = b"".join(lit if i // 3 % 2 else bytes(len(lit)) for i in range(60))
+        ffmpeg = types.SimpleNamespace(stdout=io.BytesIO(raw), wait=lambda: 0)
+        info = {"streams": [dict(stream, codec_type="video", width=width, height=height, duration="2.0")]}
+        with mock.patch.object(self.cli.subprocess, "Popen", return_value=ffmpeg):
+            return self.cli.check_flashes("fake.mp4", info, argparse.Namespace(grid=(32, 18), fps=30))
+
+    def rect(self, col, row, cols, rows):
+        return {(x, y) for x in range(col, col + cols) for y in range(row, row + rows)}
+
+    def test_one_full_visual_field_fails_wherever_it_is(self):
+        # 11 x 6 blocks of 32 x 42.7 px = 341 x 256 px: the whole field, but only 11 % of the frame
+        for col, row in ((0, 0), (10, 7), (21, 12)):
+            r = self.check(self.rect(col, row, 11, 6))
+            self.assertFalse(r["passed"], (col, row, r))
+
+    def test_less_than_a_quarter_of_the_field_passes(self):
+        # 15 blocks of the 64 in a field, alone or repeated further apart than one field
+        corners = [self.rect(c, r, 5, 3) for c in (0, 27) for r in (0, 15)]
+        self.assertTrue(self.check(corners[0])["passed"])
+        self.assertTrue(self.check(set().union(*corners))["passed"])
+
+    def test_field_follows_the_displayed_shape(self):
+        hot = self.rect(3, 3, 5, 5)  # 29 % of the field in landscape 16:9, 16 % in portrait 9:16
+        wide = self.check(hot, 1920, 1080)
+        self.assertFalse(wide["passed"], wide)
+        self.assertTrue(self.check(hot, 1080, 1920)["passed"])
+        self.assertTrue(self.check(hot, 1920, 1080, side_data_list=[{"rotation": -90}])["passed"])
+        anamorphic = self.check(hot, 1440, 1080, sample_aspect_ratio="4:3")
+        self.assertEqual(anamorphic["worst_area"], wide["worst_area"])
+
 
 class Docs(unittest.TestCase):
     def read(self, *names):
@@ -92,9 +142,20 @@ class Docs(unittest.TestCase):
         for name, text in self.read("README.md", "README.es.md", "bin/audio-loudness"):
             self.assertRegex(text, r"dynamic mode|modo dinámico", name)
 
+    def test_flash_limits_are_not_reversed(self):
+        self.assertNotIn("slower than the sampling rate", flash.__doc__)
+        self.assertIn("faster than the sampling rate", flash.__doc__)
+
     def test_minimum_python_is_the_same_everywhere(self):
         found = {re.search(r"Python (3\.\d+)", text).group(1) for _, text in self.read("README.md", "README.es.md", "CONTRIBUTING.md")}
         self.assertEqual(found, {"3.8"})
+
+    def test_readmes_point_to_both_places_with_flash_limits(self):
+        for (name, text), section in zip(self.read("README.md", "README.es.md"), ("Limits", "Límites")):
+            line = next(l for l in text.splitlines() if "`lib/flash.py`" in l)
+            self.assertNotRegex(line, r"Full details and limits|Los detalles y límites", name)
+            self.assertRegex(line, r"`lib/flash\.py`; .*\b%s\b" % section, name)
+            self.assertIn("\n## %s\n" % section, text, name)
 
     def test_readmes_name_the_sample_file_and_how_to_use_it(self):
         for name, text in self.read("README.md", "README.es.md"):

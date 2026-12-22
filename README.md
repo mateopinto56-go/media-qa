@@ -38,11 +38,11 @@ Exit codes: `0` passed, `1` failed, `2` error. `examples/talk.example.srt` is a 
 ## How the checks are defined
 
 - **Captions:** speech is `--speech START:END` or everything that is not silence (`silencedetect`, -35 dB). The check fails if the first cue starts more than `--lead` seconds (default 1) after the speech starts, the last cue ends more than `--lead` seconds before it ends, or the cues cover less than `--min-coverage` (default 70 %) of the speech time. A video without an audio stream needs no captions.
-- **Flashes:** the frame is reduced to a grid; a block changes when its relative luminance moves by at least 0.10 and the darker value is below 0.80; at least 7 alternating changes in 1 second (more than three flashes) in blocks that together cover at least 25 % of the frame fails. Full details and limits are in `lib/flash.py`.
+- **Flashes:** the frame is reduced to a grid; a block changes when its relative luminance moves by at least 0.10 and the darker value is below 0.80; at least 7 alternating changes in 1 second (more than three flashes) in blocks that together cover at least 25 % of a 10-degree visual field, anywhere on the picture, fails. That field is the estimate given by WCAG: 341 x 256 pixels on a 1024 x 768 screen, which the video is assumed to fill. Details are in `lib/flash.py`; see also Limits below.
 
 ## Limits
 
-This is mechanical help, **not a conformance statement**. It does not judge caption accuracy or speaker labels, does not analyze saturated-red flashes, approximates luminance from gray at the sampling rate (default 30 fps), and treats the area as a fraction of the frame rather than of the viewer's field of vision. A flash pass needs the decoded picture to reach the video length the file declares; truncation cannot be detected in files that declare none or only an estimate (live-muxed WebM, MPEG-TS/PS, AVI, WMV). Review borderline content manually. Loudness values come from `ffmpeg`'s `loudnorm` filter (EBU R128 integrated loudness).
+This is mechanical help, **not a conformance statement**. It does not judge caption accuracy or speaker labels, does not analyze saturated-red flashes, approximates luminance from gray at the sampling rate (default 30 fps), and rounds flashing areas to whole grid blocks. A video viewed larger than the check assumes (a projector, a very close screen) can break WCAG even if it passes here. A flash pass needs the decoded picture to reach the video length the file declares; truncation cannot be detected in files that declare none or only an estimate (live-muxed WebM, MPEG-TS/PS, AVI, WMV). Review borderline content manually. Loudness values come from `ffmpeg`'s `loudnorm` filter (EBU R128 integrated loudness).
 
 ## Tests
 
