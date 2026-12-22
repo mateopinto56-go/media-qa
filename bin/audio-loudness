@@ -101,6 +101,10 @@ def main(argv=None):
             problems.append("true peak %.1f dBTP is above %.1f" % (m["true_peak_db"], a.max_true_peak))
         print("FAIL " + "; ".join(problems) if problems else "PASS %.1f LUFS, %.1f dBTP" % (m["lufs"], m["true_peak_db"]))
         return 1 if problems else 0
+    # ffmpeg only notices this when both names are spelled the same; otherwise it empties the source before reading it
+    for src in [a.input] if a.cmd == "normalize" else [a.voice, a.music]:
+        if os.path.exists(src) and os.path.exists(a.output) and os.path.samefile(src, a.output):
+            mqa.die("error: the output %s is the same file as the input %s: choose another output" % (a.output, src))
     if a.cmd == "normalize":
         normalize(a.input, a.output, a.lufs, a.true_peak, a.lra)
     else:

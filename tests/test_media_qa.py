@@ -386,6 +386,22 @@ class AudioCli(unittest.TestCase):
                            capture_output=True, text=True)
         return int(r.stdout.strip())
 
+    def test_output_that_is_an_input_under_another_name_is_refused(self):
+        (TMP / "sub").mkdir(exist_ok=True)
+        for cmd in ("normalize", "mix"):
+            for kind in ("dotted", "symlink", "hard link"):
+                src = TMP / ("own-%s-%s.wav" % (cmd, kind))
+                src.write_bytes(self.quiet.read_bytes())
+                out = TMP / ("own-%s-%s-out.wav" % (cmd, kind))
+                if kind == "dotted": out = "%s/sub/../%s" % (TMP, src.name)
+                elif kind == "symlink": out.symlink_to(src)
+                else: os.link(src, out)
+                inputs = [src] if cmd == "normalize" else [self.loud, src]
+                with self.subTest(cmd=cmd, kind=kind):
+                    r = tool("audio-loudness", cmd, *inputs, out)
+                    self.assertEqual(src.read_bytes(), self.quiet.read_bytes(), "the source was overwritten")
+                    self.assertEqual(r.returncode, 2, r.stdout); self.assertIn("same file", r.stderr)
+
     def test_normalize_keeps_sample_rate(self):
         out = TMP / "rate.wav"
         self.assertEqual(tool("audio-loudness", "normalize", self.quiet, out).returncode, 0)
