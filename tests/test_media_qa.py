@@ -20,6 +20,10 @@ def tool(name, *args, **kw):
     return subprocess.run([sys.executable, str(ROOT / "bin" / name), *map(str, args)], capture_output=True, text=True, **kw)
 
 
+def reject_json_constant(value):
+    raise ValueError("invalid JSON constant: %s" % value)
+
+
 class Cues(unittest.TestCase):
     def test_parse_srt_and_vtt(self):
         srt = "1\n00:00:01,000 --> 00:00:03,500\nHello\n\n2\n00:01:00,250 --> 00:01:02,000\nBye\n"
@@ -207,6 +211,8 @@ class AudioCli(unittest.TestCase):
         ff("-f", "lavfi", "-i", "sine=f=440:d=6,volume=-6dB", "-ar", "48000", cls.loud)
         cls.quiet = TMP / "quiet.wav"
         ff("-f", "lavfi", "-i", "sine=f=330:d=6,volume=-30dB", "-ar", "48000", cls.quiet)
+        cls.silent = TMP / "silent.wav"
+        ff("-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono", "-t", "3", cls.silent)
 
     def lufs(self, path):
         return json.loads(tool("audio-loudness", "measure", path, "--json").stdout)["lufs"]
@@ -265,6 +271,32 @@ class AudioCli(unittest.TestCase):
         out = TMP / "mixrate.wav"
         self.assertEqual(tool("audio-loudness", "mix", self.loud, self.quiet, out).returncode, 0)
         self.assertEqual(self.rate(out), 48000)
+    def test_measure_json_is_strict_for_a_silent_file(self):
+        r = tool("audio-loudness", "measure", self.silent, "--json")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        out = json.loads(r.stdout, parse_constant=reject_json_constant)
+        self.assertIsNone(out["lufs"])
+        self.assertIsNone(out["true_peak_db"])
+        self.assertTrue(out["silent"])
+
+    def test_measure_json_marks_an_audible_file(self):
+        r = tool("audio-loudness", "measure", self.loud, "--json")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        out = json.loads(r.stdout, parse_constant=reject_json_constant)
+        self.assertFalse(out["silent"])
+        self.assertIsInstance(out["lufs"], float)
+
+    def test_measure_text_reports_silence(self):
+        r = tool("audio-loudness", "measure", self.silent)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("silent (no measurable loudness)", r.stdout)
+        self.assertNotIn("-inf", r.stdout)
+
+    def test_check_reports_silence(self):
+        r = tool("audio-loudness", "check", self.silent)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("silent (no measurable loudness)", r.stdout)
+        self.assertNotIn("-inf", r.stdout)
 
     def test_mix_ducks_and_normalizes(self):
         out = TMP / "mix.wav"
@@ -272,6 +304,17 @@ class AudioCli(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertLess(abs(self.lufs(out) + 16), 1.5)
 
+    def test_check_still_applies_the_true_peak_limit_without_loudness(self):
+        # Shorter than the 400 ms gating block, so there is no integrated
+        # loudness, but the burst has a finite true peak that is over the limit.
+        burst = TMP / "burst.wav"
+        ff("-f", "lavfi", "-i", "sine=f=440:d=0.2", "-ar", "48000", burst)
+        r = tool("audio-loudness", "check", burst, "--max-true-peak", "-40")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("silent (no measurable loudness)", r.stdout)
+        self.assertIn("true peak", r.stdout)
+        self.assertIn("-40.0", r.stdout)
+        self.assertNotIn("-inf", r.stdout)
 
 
 @unittest.skipUnless(HAVE_FFMPEG, "ffmpeg not installed")
