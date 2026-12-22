@@ -557,6 +557,15 @@ class AudioCli(unittest.TestCase):
         only_music = "highpass=f=4000:p=2,highpass=f=4000:p=2,"
         self.assertGreater(self.peak(out, only_music + "atrim=7:9"), self.peak(out, only_music + "atrim=1:3") + 6)
 
+    def test_44100_hz_input_can_be_written_as_opus(self):
+        # Opus has no 44100 Hz. The 15 kHz tone would not survive a rate that is too low.
+        src, out = TMP / "cd.wav", TMP / "cd.opus"
+        ff("-f", "lavfi", "-i", "sine=f=15000:d=5:r=44100", src)
+        for args in (("normalize", src), ("mix", src, src)):
+            r = tool("audio-loudness", *args, out)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertGreater(self.peak(out, "highpass=f=12000"), -30, args[0])
+
     def test_missed_target_is_reported(self):
         # quiet sound with short loud peaks: the true-peak limit does not leave room for the gain
         src, out = TMP / "peaky.wav", TMP / "peaky-out.wav"

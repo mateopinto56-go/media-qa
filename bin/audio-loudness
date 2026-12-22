@@ -66,7 +66,8 @@ def write(args, dst, lufs):
 
 def normalize(src, dst, lufs, tp, lra):
     m = measure(src)
-    write(["-i", src, "-vn", "-af", loudnorm_filter(m, lufs, tp, lra) , "-ar", sample_rate(src)], dst, lufs)
+    # aresample and not -ar: with a rate that the output format does not have (44100 in Opus), ffmpeg can then pick another one
+    write(["-i", src, "-vn", "-af", loudnorm_filter(m, lufs, tp, lra) + ",aresample=" + sample_rate(src)], dst, lufs)
 
 
 def mix(voice, music, dst, music_db, lufs, tp):
@@ -77,8 +78,8 @@ def mix(voice, music, dst, music_db, lufs, tp):
     graph = ("[1:a]volume=%sdB[m];[0:a]asplit=2[v0][v2];[v0]apad[v1];[m][v1]sidechaincompress=threshold=0.04:ratio=8:attack=20:release=500[d];"
              "[d][v2]amix=inputs=2:normalize=0:duration=longest" % music_db)
     m = measure(voice, filter_complex=graph, extra_inputs=("-i", music))
-    full = graph + "," + loudnorm_filter(m, lufs, tp, 11)
-    write(["-i", voice, "-i", music, "-filter_complex", full, "-ar", sample_rate(voice)], dst, lufs)
+    full = graph + "," + loudnorm_filter(m, lufs, tp, 11) + ",aresample=" + sample_rate(voice)
+    write(["-i", voice, "-i", music, "-filter_complex", full], dst, lufs)
 
 
 def main(argv=None):
