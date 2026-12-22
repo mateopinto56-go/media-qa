@@ -11,7 +11,7 @@ if it would exceed the true-peak limit, or the source loudness range is above --
 dynamic mode (the gain changes over time) without saying so. mix lowers the music with a sidechain compressor
 keyed by the voice, sums both, and normalizes the result in the same way, with a loudness range of 11. The mix lasts as long
 as the longer of the two; to end it with the voice, cut the music first.
-If the result is more than 1 LUFS away from --lufs, both print a warning on stderr and still exit 0.
+Both measure the result; if it is more than 0.5 LUFS away from --lufs, they print a warning on stderr and still exit 0.
 In check, --tolerance inf and --max-true-peak inf mean no limit; nan is an error.
 Exit codes: 0 ok, 1 check failed, 2 error.
 """
@@ -58,9 +58,11 @@ def write(args, dst, lufs):
     r = mqa.run(["ffmpeg", "-nostdin", "-y", "-hide_banner", *args, dst])
     if r.returncode:
         mqa.die("error: ffmpeg failed: %s" % r.stderr.strip()[-300:])
-    got = re.search(r'"output_i"\s*:\s*"(-?[\d.]+)"', r.stderr)
-    if got and abs(float(got.group(1)) - lufs) > 1.0:
-        print("warning: the output measures about %.1f LUFS, not the %.1f asked for: loudnorm could not reach it within the true-peak and loudness-range limits"
+    # measure the file: in dynamic mode, what loudnorm says it wrote (output_i) can be 0.5 LU or more off
+    back = mqa.run(["ffmpeg", "-nostdin", "-hide_banner", "-i", dst, "-vn", "-af", "loudnorm=print_format=json", "-f", "null", "-"]).stderr if os.path.isfile(dst) else ""
+    got = re.search(r'"input_i"\s*:\s*"(-?[\d.]+)"', back) or re.search(r'"output_i"\s*:\s*"(-?[\d.]+)"', r.stderr)
+    if got and abs(float(got.group(1)) - lufs) > 0.5:
+        print("warning: the output measures %.1f LUFS, not the %.1f asked for: loudnorm could not reach it within the true-peak and loudness-range limits"
               % (float(got.group(1)), lufs), file=sys.stderr)
 
 

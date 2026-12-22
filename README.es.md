@@ -37,7 +37,7 @@ Sin `--captions`, `video-a11y-check` usa `talk.srt` o `talk.vtt` junto al vídeo
 
 Los nombres de vídeo, audio y subtítulos (`talk.mp4`, `subs.vtt`, `raw.wav`, `voice.wav`, ...) representan tus propios archivos; el repositorio no trae medios. En `normalize` y `mix` el último nombre es la salida. Una comprobación superada puede imprimir solo `PASS` y el número del criterio (por ejemplo `PASS 1.2.2`).
 
-`mix` dura lo que la más larga de sus dos entradas. Para que acabe con la voz, corta antes la música: `ffmpeg -i music.wav -t 20 bed.wav` para una voz de 20 segundos. Si `normalize` o `mix` acaban a más de 1 LUFS de `--lufs`, porque el límite de pico real o el de rango de sonoridad no dejan margen, avisan por stderr y salen igualmente con `0`.
+`mix` dura lo que la más larga de sus dos entradas. Para que acabe con la voz, corta antes la música: `ffmpeg -i music.wav -t 20 bed.wav` para una voz de 20 segundos. `normalize` y `mix` pueden no acertar en `--lufs`, sobre todo en modo dinámico, por ejemplo cuando el rango de sonoridad de origen supera el objetivo (`--lra`, 11 por defecto). Miden el resultado y, si queda a más de 0,5 LUFS, avisan por stderr y salen igualmente con `0`.
 
 Códigos de salida: `0` pasa, `1` falla, `2` error. En `--tolerance`, `--max-true-peak` y `--lead`, `inf` significa sin límite; `nan` es un error, porque apagaría una comprobación sin decirlo. `examples/talk.example.srt` es un archivo de subtítulos de muestra; pásalo con `--captions`.
 

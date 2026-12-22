@@ -573,8 +573,8 @@ class AudioCli(unittest.TestCase):
         r = tool("audio-loudness", "normalize", src, out)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(tool("audio-loudness", "check", out, "--max-true-peak", "0").returncode, 1)
-        said = float(re.search(r"warning: the output measures about (-?[\d.]+) LUFS, not the -14\.0 asked for", r.stderr).group(1))
-        self.assertAlmostEqual(said, self.lufs(out), delta=0.5)
+        said = float(re.search(r"warning: the output measures (-?[\d.]+) LUFS, not the -14\.0 asked for", r.stderr).group(1))
+        self.assertAlmostEqual(said, self.lufs(out), delta=0.1)
 
     def test_reached_target_has_no_warning(self):
         for args in (("normalize", self.quiet), ("mix", self.loud, self.quiet)):
@@ -783,6 +783,16 @@ class FailingFfmpeg(unittest.TestCase):
     def test_loudness_failure(self):
         body = ("echo '{\"input_i\":\"-14\",\"input_tp\":\"-2\",\"input_lra\":\"1\",\"input_thresh\":\"-24\",\"target_offset\":\"0\"}' >&2\nexit 1\n")
         self.assert_error(tool("audio-loudness", "check", self.video, env=self.fake(body)))
+
+    def test_warning_trusts_the_file_and_not_what_loudnorm_says(self):
+        # with a high loudness range, loudnorm says -14.0 (output_i) and the file measures less
+        body = ("echo '{\"input_i\":\"%s\",\"input_tp\":\"-2\",\"input_lra\":\"17\",\"input_thresh\":\"-24\",\"target_offset\":\"0\",\"output_i\":\"-14.0\"}' >&2\n")
+        out = TMP / "said.wav"
+        out.write_bytes(b"x")
+        for real, warned in (("-14.6", True), ("-13.4", True), ("-14.4", False)):
+            r = tool("audio-loudness", "normalize", self.video, out, env=self.fake(body % real))
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual("the output measures %s LUFS, not the -14.0 asked for" % real in r.stderr, warned, r.stderr)
 
     def test_warnings_with_exit_0_are_not_errors(self):
         env = self.fake("echo 'File ended prematurely' >&2\n" + ONE_SECOND)
