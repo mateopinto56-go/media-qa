@@ -9,6 +9,8 @@ Dos comprobaciones de calidad de vídeo y audio por línea de comandos, sin depe
 | `bin/video-a11y-check` | Comprobaciones mecánicas de dos criterios WCAG 2.x: **1.2.2 Subtítulos (pregrabado)** (¿los subtítulos cubren el habla?) y **2.3.1 Tres destellos o por debajo del umbral** (análisis de destellos de luminancia por bloques en ventanas de 1 segundo). |
 | `bin/audio-loudness` | Mide la sonoridad en LUFS, la compara con un objetivo y un límite de pico real, normaliza en dos pasadas (`loudnorm`, lineal cuando se puede: ffmpeg pasa a modo dinámico si la ganancia rebasaría el límite de pico real, o si el rango de sonoridad de origen supera el objetivo o mide 0) y mezcla voz sobre música con ducking por sidechain. |
 
+> **Si usas la v0.1.0, puedes perder una grabación:** su `audio-loudness normalize` y su `mix` pueden sobrescribir el original si la salida es el mismo archivo escrito de otra forma, como `./voz.wav`, un enlace o `file:voz.wav`. Está arreglado en `main`. Si sigues con la v0.1.0, escribe en un archivo con nombre nuevo y en otra carpeta.
+
 ## Instalación
 
 ```sh
@@ -33,7 +35,7 @@ audio-loudness mix voice.wav music.wav final.wav --music-db -10 --lufs -14
 
 Sin `--captions`, `video-a11y-check` usa `talk.srt` o `talk.vtt` junto al vídeo, o una pista de subtítulos incrustada. `--skip-captions` revisa solo los destellos.
 
-Los nombres de vídeo, audio y subtítulos (`talk.mp4`, `subs.vtt`, `raw.wav`, `voice.wav`, ...) representan tus propios archivos; el repositorio no trae medios. En `normalize` y `mix` el último nombre es la salida. Una comprobación superada puede imprimir solo `PASS` y el número del criterio (por ejemplo `PASS 1.2.2`).
+Los nombres de vídeo, audio y subtítulos (`talk.mp4`, `subs.vtt`, `raw.wav`, `voice.wav`, ...) representan tus propios archivos; el repositorio no trae medios. En `normalize` y `mix` el último nombre es la salida. La salida tiene que ser una ruta normal o `file:`. Los prefijos de `ffmpeg` que pueden acabar en un archivo local, como `tee:` o `md5:`, se rechazan; las direcciones de red, como `icecast://`, se siguen admitiendo. Si la entrada es una lista que nombra otros archivos, como `.ffconcat` o `.m3u8`, la herramienta no mira dentro: no escribas la salida sobre un archivo que la lista nombre. Una comprobación superada puede imprimir solo `PASS` y el número del criterio (por ejemplo `PASS 1.2.2`).
 
 `mix` dura lo que la voz: si la música es más larga, se corta ahí; si es más corta, la voz sigue sola. Con `--full-music`, la música más larga sigue hasta su final; si la voz es un vídeo, la imagen acaba donde acababa. `normalize` y `mix` pueden no acertar en `--lufs`, sobre todo en modo dinámico, por ejemplo cuando el rango de sonoridad de origen supera el objetivo (`--lra`, 11 por defecto). Miden el resultado y, si queda a más de 0,5 LUFS, avisan por stderr y salen igualmente con `0`.
 

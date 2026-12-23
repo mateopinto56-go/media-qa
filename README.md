@@ -9,6 +9,8 @@ Two dependency-free command-line quality checks for video and audio, built on `f
 | `bin/video-a11y-check` | Mechanical checks for two WCAG 2.x criteria: **1.2.2 Captions (Prerecorded)** (do the caption cues cover the speech?) and **2.3.1 Three Flashes or Below Threshold** (block-level luminance flash analysis in 1-second windows). |
 | `bin/audio-loudness` | Measure loudness in LUFS, check it against a target and true-peak limit, normalize in two passes (`loudnorm`, linear when possible: ffmpeg switches to dynamic mode if the gain would exceed the true-peak limit, or if the source loudness range is above the target or measures 0), and mix voice over music with sidechain ducking. |
 
+> **If you use v0.1.0, you can lose a recording:** its `audio-loudness normalize` and `mix` can overwrite the source if the output is the same file written another way, such as `./voice.wav`, a link or `file:voice.wav`. It is fixed on `main`. If you stay on v0.1.0, write to a new file name in another folder.
+
 ## Install
 
 ```sh
@@ -33,7 +35,7 @@ audio-loudness mix voice.wav music.wav final.wav --music-db -10 --lufs -14
 
 Without `--captions`, `video-a11y-check` uses `talk.srt` or `talk.vtt` next to the video, or an embedded subtitle stream. `--skip-captions` checks flashes only.
 
-The media and caption file names (`talk.mp4`, `subs.vtt`, `raw.wav`, `voice.wav`, ...) stand for your own files; the repository ships no media. In `normalize` and `mix` the last file name is the output. A passing check may print only `PASS` and the criterion number (for example `PASS 1.2.2`).
+The media and caption file names (`talk.mp4`, `subs.vtt`, `raw.wav`, `voice.wav`, ...) stand for your own files; the repository ships no media. In `normalize` and `mix` the last file name is the output. The output must be a plain path or `file:`. `ffmpeg` prefixes that can end in a local file, such as `tee:` or `md5:`, are refused; network addresses, such as `icecast://`, are still accepted. If the input is a list that names other files, such as `.ffconcat` or `.m3u8`, the tool does not look inside it: do not write the output over a file that the list names. A passing check may print only `PASS` and the criterion number (for example `PASS 1.2.2`).
 
 `mix` lasts as long as the voice: longer music is cut there, and after shorter music the voice goes on alone. With `--full-music`, longer music goes on to its end; if the voice is a video, its picture still ends where it ended. `normalize` and `mix` can miss `--lufs`, above all in dynamic mode, for example when the loudness range of the source is above the target (`--lra`, 11 by default). They measure the result, and if it is more than 0.5 LUFS away they print a warning on stderr and still exit `0`.
 
