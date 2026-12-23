@@ -11,6 +11,8 @@ Two dependency-free command-line quality checks for video and audio, built on `f
 
 > **Known problem (22 December 2026):** `video-a11y-check` can pass a video that has dangerous flashes. It happens when it samples fewer pictures per second than the video has (50 and 60 fps videos at the default rate, or a low `--fps`), and when the flashing goes above and below the brightness of the first picture without moving far from it. Do not rely on a `PASS 2.3.1` until this notice is gone, and then check your videos again.
 
+> **If you use v0.1.0, you can lose a recording:** its `audio-loudness normalize` and `mix` can overwrite the source if the output is the same file written another way, such as `./voice.wav`, a link or `file:voice.wav`. It is fixed on `main`. If you stay on v0.1.0, write to a new file name in another folder.
+
 ## Install
 
 ```sh

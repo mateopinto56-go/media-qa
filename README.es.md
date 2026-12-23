@@ -11,6 +11,8 @@ Dos comprobaciones de calidad de vídeo y audio por línea de comandos, sin depe
 
 > **Problema conocido (22 de diciembre de 2026):** `video-a11y-check` puede aprobar un vídeo con destellos peligrosos. Pasa cuando mira menos cuadros por segundo de los que tiene el vídeo (vídeos de 50 y 60 fps con el valor de fábrica, o un `--fps` bajo) y cuando el parpadeo sube y baja alrededor del brillo del primer cuadro sin alejarse mucho de él. No te fíes de un `PASS 2.3.1` hasta que este aviso desaparezca y, entonces, vuelve a comprobar tus vídeos.
 
+> **Si usas la v0.1.0, puedes perder una grabación:** su `audio-loudness normalize` y su `mix` pueden sobrescribir el original si la salida es el mismo archivo escrito de otra forma, como `./voz.wav`, un enlace o `file:voz.wav`. Está arreglado en `main`. Si sigues con la v0.1.0, escribe en un archivo con nombre nuevo y en otra carpeta.
+
 ## Instalación
 
 ```sh
