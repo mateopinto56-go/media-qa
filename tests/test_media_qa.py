@@ -1046,6 +1046,21 @@ runpy.run_path(sys.argv[0], run_name="__main__")
         self.assertEqual([p.read_bytes() for p in copies], [b"previous"])
         self.assertIn(str(copies[0]), r.stderr)
 
+    def test_a_signal_while_the_result_is_measured_keeps_it(self):
+        # the real ffmpeg, except that it waits when it is asked to measure the output
+        d = Path(tempfile.mkdtemp(dir=self.here))
+        (d / "ffmpeg").write_text('#!/bin/sh\ncase "$*" in *"-i out.wav"*) : > measuring; exec sleep 20;; esac\nexec %s "$@"\n' % shutil.which("ffmpeg"))
+        (d / "ffmpeg").chmod(0o755)
+        env = dict(os.environ, PATH=str(d) + os.pathsep + os.environ["PATH"], TMPDIR=str(self.temp))
+        with subprocess.Popen([sys.executable, str(ROOT / "bin" / "audio-loudness"), "normalize", "voice.wav", "out.wav"], cwd=self.here, env=env) as p:
+            end = time.time() + 60
+            while not (self.here / "measuring").exists() and time.time() < end:
+                time.sleep(0.05)
+            p.send_signal(signal.SIGTERM)
+        self.assertEqual(p.returncode, 128 + signal.SIGTERM)
+        self.assertEqual(self.out.read_bytes(), b"previous")
+        self.assertEqual(list(self.temp.iterdir()), [])
+
     def stopped(self, *signals, start=(), **kw):
         with subprocess.Popen([sys.executable, *start, str(ROOT / "bin" / "audio-loudness"), "normalize", "voice.wav", "out.wav"], cwd=self.here,
                               env=self.env(': > "$last"; exec sleep 20'), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **kw) as p:

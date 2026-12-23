@@ -117,12 +117,12 @@ def write(args, rate, dst, lufs):
                 break
         if r.returncode:
             mqa.die("error: ffmpeg failed: %s" % r.stderr.strip()[-300:])
-    # measure the file: in dynamic mode, what loudnorm says it wrote (output_i) can be 0.5 LU or more off
-    back = mqa.run(["ffmpeg", "-nostdin", "-hide_banner", "-i", dst, "-vn", "-af", "loudnorm=print_format=json", "-f", "null", "-"]).stderr if os.path.isfile(mqa.on_disk(dst)) else ""
-    got = re.search(r'"input_i"\s*:\s*"(-?[\d.]+)"', back) or re.search(r'"output_i"\s*:\s*"(-?[\d.]+)"', r.stderr)
-    if got and abs(float(got.group(1)) - lufs) > 0.5:
-        print("warning: the output measures %.1f LUFS, not the %.1f asked for: loudnorm could not reach it within the true-peak and loudness-range limits"
-              % (float(got.group(1)), lufs), file=sys.stderr)
+        # measure the file: in dynamic mode, what loudnorm says it wrote (output_i) can be 0.5 LU or more off
+        back = mqa.run(["ffmpeg", "-nostdin", "-hide_banner", "-i", dst, "-vn", "-af", "loudnorm=print_format=json", "-f", "null", "-"]).stderr if os.path.isfile(mqa.on_disk(dst)) else ""
+        got = re.search(r'"input_i"\s*:\s*"(-?[\d.]+)"', back) or re.search(r'"output_i"\s*:\s*"(-?[\d.]+)"', r.stderr)
+        if got and abs(float(got.group(1)) - lufs) > 0.5:
+            print("warning: the output measures %.1f LUFS, not the %.1f asked for: loudnorm could not reach it within the true-peak and loudness-range limits"
+                  % (float(got.group(1)), lufs), file=sys.stderr)
 
 
 def normalize(src, dst, lufs, tp, lra):
