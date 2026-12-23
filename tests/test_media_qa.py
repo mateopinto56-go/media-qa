@@ -539,12 +539,11 @@ class AudioCli(unittest.TestCase):
         short, long, out = TMP / "short.wav", TMP / "long.wav", TMP / "mixlen.wav"
         ff("-f", "lavfi", "-i", "sine=d=3:r=48000", short)
         ff("-f", "lavfi", "-i", "sine=f=300:d=10:r=48000", long)
-        for voice, music, option, seconds, note in ((short, long, (), 3, True), (short, long, ("--full-music",), 10, False),
-                                                    (long, short, (), 10, False), (long, short, ("--full-music",), 10, False)):
+        for voice, music, option, seconds in ((short, long, (), 3), (short, long, ("--full-music",), 10),
+                                              (long, short, (), 10), (long, short, ("--full-music",), 10)):
             r = tool("audio-loudness", "mix", voice, music, out, *option)
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertAlmostEqual(mqa.duration(mqa.probe(str(out))), seconds, delta=0.05)
-            self.assertEqual("the last 7.0s of the music were left out" in r.stderr, note, r.stderr)
 
     def peak(self, path, af):
         r = subprocess.run(["ffmpeg", "-nostdin", "-i", str(path), "-af", af + ",volumedetect", "-f", "null", "-"], capture_output=True, text=True)
@@ -665,6 +664,13 @@ class AudioSpan(unittest.TestCase):
         for name, cues, seconds in (("half.mp4", ("00", "02"), 8), ("over-the-silent-part.mp4", ("01", "10"), 2)):
             res = self.check(name, cues, "-f", "lavfi", "-i", "sine=d=%d" % seconds)
             self.assertFalse(res["passed"], res)
+
+    def test_sound_beyond_its_declared_end_counts(self):
+        video = TMP / "declares-less.mp4"
+        ff("-f", "lavfi", "-i", "color=c=gray:s=64x64:r=10:d=10", "-f", "lavfi", "-i", "sine=d=4", "-c:v", "mpeg4", "-c:a", "aac", video)
+        info = mqa.probe(str(video))
+        next(s for s in info["streams"] if s["codec_type"] == "audio")["duration"] = "1.0"
+        self.assertAlmostEqual(mqa.speech_ranges(str(video), info)[-1][1], 4, delta=0.1)
 
     def test_longest_audio_stream_sets_the_end(self):
         res = self.check("two-audios.mp4", ("00", "04"), "-f", "lavfi", "-i", "sine=d=4", "-f", "lavfi", "-i", "sine=d=9", "-map", "0", "-map", "1", "-map", "2")

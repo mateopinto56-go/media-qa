@@ -10,7 +10,7 @@ normalize measures first and then applies the measured values. The gain is linea
 if it would exceed the true-peak limit, or the source loudness range is above --lra or measures 0, loudnorm falls back to
 dynamic mode (the gain changes over time) without saying so. mix lowers the music with a sidechain compressor
 keyed by the voice, sums both, and normalizes the result in the same way, with a loudness range of 11. The mix lasts as long
-as the voice; with --full-music, music that is longer goes on to its end.
+as the voice; with --full-music, longer music goes on to its end.
 Both measure the result; if it is more than 0.5 LUFS away from --lufs, they print a warning on stderr and still exit 0.
 In check, --tolerance inf and --max-true-peak inf mean no limit; nan is an error.
 Exit codes: 0 ok, 1 check failed, 2 error.
@@ -76,9 +76,6 @@ def normalize(src, dst, lufs, tp, lra):
 
 
 def mix(voice, music, dst, music_db, lufs, tp, full_music):
-    voice_seconds, music_seconds = (mqa.duration(mqa.probe(p)) for p in (voice, music))
-    if not full_music and 0 < voice_seconds < music_seconds - 0.5:
-        print("note: the mix ends with the voice: the last %.1fs of the music were left out (--full-music keeps them)" % (music_seconds - voice_seconds), file=sys.stderr)
     # the compressor, and the music with it, stops where its key ends: apad makes the key outlast the music
     graph = ("[1:a]volume=%sdB[m];[0:a]asplit=2[v0][v2];[v0]%s[v1];[m][v1]sidechaincompress=threshold=0.04:ratio=8:attack=20:release=500[d];"
              "[d][v2]amix=inputs=2:normalize=0:duration=longest" % (music_db, "apad" if full_music else "anull"))
