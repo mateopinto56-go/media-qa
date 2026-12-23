@@ -64,6 +64,21 @@ def loudnorm_filter(m, lufs, tp, lra):
             % (lufs, tp, lra, m["lufs"], m["true_peak_db"], m["lra"], m["threshold"], m["_offset"]))
 
 
+def ignore_signals():
+    # not SIG_IGN: Python 3.8 still calls the handler of a signal that came before the change
+    for name in ("SIGINT", "SIGTERM", "SIGHUP"):
+        if hasattr(signal, name) and signal.getsignal(getattr(signal, name)) != signal.SIG_IGN:
+            signal.signal(getattr(signal, name), lambda *_: None)
+
+
+def stop(number, frame):
+    """End like Ctrl-C, to put the output back. Another signal must not cut that short."""
+    ignore_signals()
+    if number == signal.SIGINT:
+        raise KeyboardInterrupt
+    sys.exit(128 + number)
+
+
 @contextlib.contextmanager
 def put_back_on_failure(path):
     """ffmpeg empties the output before it knows if it can write it: if it cannot, or it is stopped, leave what was there."""
@@ -71,19 +86,25 @@ def put_back_on_failure(path):
     if not (os.path.isfile(path) and os.access(path, os.R_OK | os.W_OK)):
         yield
         return
-    with tempfile.TemporaryDirectory() as tmp:
-        saved, before = os.path.join(tmp, "previous"), os.stat(path)
+    tmp, before = tempfile.mkdtemp(), os.stat(path)
+    saved = os.path.join(tmp, "previous")
+    try:
         try:
             shutil.copyfile(path, saved)
         except OSError as e:
             mqa.die("error: cannot keep a copy of %s while it is replaced: %s; free some space or choose another output" % (path, e))
-        try:
-            yield
-        except BaseException:  # Ctrl-C too
-            now = os.stat(path) if os.path.exists(path) else None
-            if not now or (now.st_size, now.st_mtime_ns) != (before.st_size, before.st_mtime_ns):
+        yield
+    except BaseException:  # Ctrl-C too
+        ignore_signals()
+        now = os.stat(path) if os.path.exists(path) else None
+        if not now or (now.st_size, now.st_mtime_ns) != (before.st_size, before.st_mtime_ns):
+            try:
                 shutil.copyfile(saved, path)
-            raise
+            except OSError as e:
+                mqa.die("error: cannot put %s back: %s; what it held is in %s" % (path, e, saved))
+        shutil.rmtree(tmp, ignore_errors=True)
+        raise
+    shutil.rmtree(tmp, ignore_errors=True)  # and not in a finally: the copy goes only when it is not needed
 
 
 def write(args, rate, dst, lufs):
@@ -181,9 +202,9 @@ def main(argv=None):
             mqa.die("error: the output %s is the same file as the input %s: choose another output" % (a.output, src))
     for src in [a.input] if a.cmd == "normalize" else [a.voice, a.music]:
         mqa.need_file(src)
-    for name in ("SIGTERM", "SIGHUP"):  # end like Ctrl-C, to put the output back; SIGHUP stays ignored under nohup
-        if hasattr(signal, name) and signal.getsignal(getattr(signal, name)) == signal.SIG_DFL:
-            signal.signal(getattr(signal, name), lambda n, _: sys.exit(128 + n))
+    for name in ("SIGINT", "SIGTERM", "SIGHUP"):  # SIGHUP stays ignored under nohup
+        if hasattr(signal, name) and signal.getsignal(getattr(signal, name)) in (signal.SIG_DFL, signal.default_int_handler):
+            signal.signal(getattr(signal, name), stop)
     if a.cmd == "normalize":
         normalize(a.input, a.output, a.lufs, a.true_peak, a.lra)
     else:

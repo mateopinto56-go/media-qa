@@ -1017,8 +1017,37 @@ class PreviousOutput(unittest.TestCase):
         self.assertEqual(tool("audio-loudness", "normalize", "voice.wav", "out.wav", cwd=self.here, env=self.env("exit 1")).returncode, 2)
         self.assertEqual(self.out.stat().st_mtime, 1)
 
-    def stopped(self, *signals, **kw):
-        with subprocess.Popen([sys.executable, str(ROOT / "bin" / "audio-loudness"), "normalize", "voice.wav", "out.wav"], cwd=self.here,
+    # to run the program with a slow or a broken way to put the output back
+    PATCHED = """
+import runpy, shutil, sys, time
+real, sys.argv = shutil.copyfile, sys.argv[1:]
+def copy(src, dst):
+    if dst == "out.wav":
+        open(dst, "wb").close()
+        %s
+    return real(src, dst)
+shutil.copyfile = copy
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+
+    def test_a_second_signal_does_not_stop_it_from_being_put_back(self):
+        for first, second in ((signal.SIGHUP, signal.SIGHUP), (signal.SIGTERM, signal.SIGINT), (signal.SIGINT, signal.SIGINT)):
+            with self.subTest(first=first, second=second):
+                self.out.write_bytes(b"previous")
+                self.stopped(first, second, start=("-c", self.PATCHED % "time.sleep(1)"))
+                self.assertEqual(self.out.read_bytes(), b"previous")
+                self.assertEqual(list(self.temp.iterdir()), [])
+
+    def test_the_copy_is_kept_if_it_cannot_be_put_back(self):
+        r = subprocess.run([sys.executable, "-c", self.PATCHED % "raise OSError(28, 'No space left on device')", str(ROOT / "bin" / "audio-loudness"),
+                            "normalize", "voice.wav", "out.wav"], cwd=self.here, env=self.env(': > "$last"; exit 1'), capture_output=True, text=True)
+        self.assertEqual(r.returncode, 2, r.stderr)
+        copies = [p for p in self.temp.rglob("*") if p.is_file()]
+        self.assertEqual([p.read_bytes() for p in copies], [b"previous"])
+        self.assertIn(str(copies[0]), r.stderr)
+
+    def stopped(self, *signals, start=(), **kw):
+        with subprocess.Popen([sys.executable, *start, str(ROOT / "bin" / "audio-loudness"), "normalize", "voice.wav", "out.wav"], cwd=self.here,
                               env=self.env(': > "$last"; exec sleep 20'), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **kw) as p:
             end = time.time() + 15
             while self.out.stat().st_size and time.time() < end:
@@ -1046,7 +1075,7 @@ class PreviousOutput(unittest.TestCase):
         cli = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
         loader.exec_module(cli)
         err = io.StringIO()
-        with mock.patch.object(shutil, "copyfile", side_effect=OSError(28, "No space left on device")), mock.patch.object(sys, "stderr", err):
+        with mock.patch.object(signal, "signal"), mock.patch.object(shutil, "copyfile", side_effect=OSError(28, "No space left on device")), mock.patch.object(sys, "stderr", err):
             with self.assertRaises(SystemExit) as e:
                 cli.main(["normalize", str(self.here / "voice.wav"), str(self.out)])
         self.assertEqual(e.exception.code, 2)
