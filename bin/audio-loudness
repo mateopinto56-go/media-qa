@@ -46,8 +46,9 @@ def measure(path, extra_filter=None, filter_complex=None, extra_inputs=()):
 
 def decoded(path):
     """(seconds of audio that ffmpeg can decode, whether it finds damage)."""
-    # a pass of its own: loudnorm joins the last 3 s in one block, so with it the time printed can miss them, or a gap
-    err = mqa.run(["ffmpeg", "-nostdin", "-hide_banner", "-i", path, "-vn", "-f", "null", "-"]).stderr
+    # a pass of its own: loudnorm joins the last 3 s in one block, so with it the time printed can miss them, or a gap;
+    # and the time can be the start of the last block, which is 1 s long in some codecs: make them short
+    err = mqa.run(["ffmpeg", "-nostdin", "-hide_banner", "-i", path, "-vn", "-af", "asetnsamples=n=1024:p=0", "-f", "null", "-"]).stderr
     times = re.findall(r"\btime=(\d+):(\d\d):(\d\d(?:\.\d+)?)", err)
     return (sum(float(t) * k for t, k in zip(times[-1], (3600, 60, 1))) if times else 0.0), "Invalid data found when processing input" in err
 
