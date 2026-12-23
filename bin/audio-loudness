@@ -54,8 +54,12 @@ def loudnorm_filter(m, lufs, tp, lra):
             % (lufs, tp, lra, m["lufs"], m["true_peak_db"], m["lra"], m["threshold"], m["_offset"]))
 
 
-def write(args, dst, lufs):
-    r = mqa.run(["ffmpeg", "-nostdin", "-y", "-hide_banner", *args, dst])
+def write(args, rate, dst, lufs):
+    # keep the rate of the source; 48000 is the way out for formats that do not have it (44100 in Opus, 96000 in MP3)
+    for ar in (rate, "48000"):
+        r = mqa.run(["ffmpeg", "-nostdin", "-y", "-hide_banner", *args, "-ar", ar, dst])
+        if not r.returncode:
+            break
     if r.returncode:
         mqa.die("error: ffmpeg failed: %s" % r.stderr.strip()[-300:])
     # measure the file: in dynamic mode, what loudnorm says it wrote (output_i) can be 0.5 LU or more off
@@ -68,8 +72,7 @@ def write(args, dst, lufs):
 
 def normalize(src, dst, lufs, tp, lra):
     m = measure(src)
-    # aresample and not -ar: with a rate that the output format does not have (44100 in Opus), ffmpeg can then pick another one
-    write(["-i", src, "-vn", "-af", loudnorm_filter(m, lufs, tp, lra) + ",aresample=" + sample_rate(src)], dst, lufs)
+    write(["-i", src, "-vn", "-af", loudnorm_filter(m, lufs, tp, lra)], sample_rate(src), dst, lufs)
 
 
 def mix(voice, music, dst, music_db, lufs, tp, full_music):
@@ -80,8 +83,8 @@ def mix(voice, music, dst, music_db, lufs, tp, full_music):
     graph = ("[1:a]volume=%sdB[m];[0:a]asplit=2[v0][v2];[v0]%s[v1];[m][v1]sidechaincompress=threshold=0.04:ratio=8:attack=20:release=500[d];"
              "[d][v2]amix=inputs=2:normalize=0:duration=longest" % (music_db, "apad" if full_music else "anull"))
     m = measure(voice, filter_complex=graph, extra_inputs=("-i", music))
-    full = graph + "," + loudnorm_filter(m, lufs, tp, 11) + ",aresample=" + sample_rate(voice)
-    write(["-i", voice, "-i", music, "-filter_complex", full], dst, lufs)
+    full = graph + "," + loudnorm_filter(m, lufs, tp, 11)
+    write(["-i", voice, "-i", music, "-filter_complex", full], sample_rate(voice), dst, lufs)
 
 
 def main(argv=None):
