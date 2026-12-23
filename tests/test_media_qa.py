@@ -749,8 +749,8 @@ class AudioCli(unittest.TestCase):
         # sidechaincompress stopped at the end of its first input and lost what it held of the other: up to 1.5 s, not the same every time
         voice, music, short, out = (TMP / ("end-%s.wav" % n) for n in ("voice", "music", "short", "out"))
         ff("-f", "lavfi", "-i", "sine=f=440:d=3:r=48000", voice)
-        ff("-f", "lavfi", "-i", "sine=f=6000:d=3:r=48000,volume=18dB", "-ac", "2", music)
-        ff("-f", "lavfi", "-i", "sine=f=6000:d=2:r=44100,volume=18dB", "-ac", "2", short)
+        ff("-f", "lavfi", "-i", "sine=f=6000:d=3:r=48000,volume=6dB", "-ac", "2", music)
+        ff("-f", "lavfi", "-i", "sine=f=6000:d=2:r=44100,volume=6dB", "-ac", "2", short)
         for args, end in (((voice, music), 3), ((voice, music, "--full-music"), 3), ((voice, short), 2), ((short, voice), 2), ((voice, short, "--full-music"), 2)):
             results = set()
             for _ in range(12):
