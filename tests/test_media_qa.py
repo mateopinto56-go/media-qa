@@ -1063,6 +1063,7 @@ runpy.run_path(sys.argv[0], run_name="__main__")
         self.assertEqual(list(self.temp.iterdir()), [])
 
     def stopped(self, *signals, start=(), **kw):
+        kw.setdefault("preexec_fn", lambda: [signal.signal(s, signal.SIG_DFL) for s in (signal.SIGINT, signal.SIGHUP)])  # a job in the background ignores them
         with subprocess.Popen([sys.executable, *start, str(ROOT / "bin" / "audio-loudness"), "normalize", "voice.wav", "out.wav"], cwd=self.here,
                               env=self.env(': > "$last"; exec sleep 20'), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **kw) as p:
             end = time.time() + 15
