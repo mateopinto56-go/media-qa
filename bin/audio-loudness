@@ -86,10 +86,11 @@ def put_back_on_failure(path):
     if not (os.path.isfile(path) and os.access(path, os.R_OK | os.W_OK)):
         yield
         return
-    tmp, before = tempfile.mkdtemp(), os.stat(path)
-    saved = os.path.join(tmp, "previous")
+    tmp, before = "", os.stat(path)
     try:
         try:
+            tmp = tempfile.mkdtemp()
+            saved = os.path.join(tmp, "previous")
             shutil.copyfile(path, saved)
         except OSError as e:
             mqa.die("error: cannot keep a copy of %s while it is replaced: %s; free some space or choose another output" % (path, e))

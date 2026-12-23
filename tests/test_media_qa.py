@@ -1070,6 +1070,15 @@ runpy.run_path(sys.argv[0], run_name="__main__")
         code = self.stopped(signal.SIGHUP, signal.SIGTERM, preexec_fn=lambda: signal.signal(signal.SIGHUP, signal.SIG_IGN))
         self.assertEqual(code, 128 + signal.SIGTERM)
 
+    def test_no_temporary_folder_writes_nothing(self):
+        # what tempfile does if it cannot write in any of the usual folders
+        code = ("import runpy, sys, tempfile; tempfile.tempdir = '/does/not/exist'; sys.argv = sys.argv[1:]; runpy.run_path(sys.argv[0], run_name='__main__')")
+        r = subprocess.run([sys.executable, "-c", code, str(ROOT / "bin" / "audio-loudness"), "normalize", "voice.wav", "out.wav"], cwd=self.here,
+                           capture_output=True, text=True)
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("cannot keep a copy of out.wav", r.stderr); self.assertNotIn("Traceback", r.stderr)
+        self.assertEqual(self.out.read_bytes(), b"previous")
+
     def test_no_room_for_the_copy_writes_nothing(self):
         loader = importlib.machinery.SourceFileLoader("audio_loudness", str(ROOT / "bin" / "audio-loudness"))
         cli = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
