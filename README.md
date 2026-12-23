@@ -11,7 +11,7 @@ Two dependency-free command-line quality checks for video and audio, built on `f
 
 > **Known problem (22 December 2026):** `video-a11y-check` can pass a video that has dangerous flashes. It happens when it samples fewer pictures per second than the video has (50 and 60 fps videos at the default rate, or a low `--fps`), and when the flashing goes above and below the brightness of the first picture without moving far from it. Do not rely on a `PASS 2.3.1` until this notice is gone, and then check your videos again.
 
-> **Known problem, you can lose a recording (22 December 2026):** `audio-loudness normalize` and `mix` overwrite a source file when the output is that same file written another way, and still exit with 0. A long recording can be cut to a few seconds. In v0.1.0 this happens with `./voice.wav`, the full path, a link to the file, other capital letters on macOS, or a `file:` prefix. `main` refuses all of those except `file:`, as in `normalize voice.wav file:voice.wav`. In `mix` it can happen to the voice and to the music. Until this is fixed, always write to a new file name in another folder.
+> **If you use v0.1.0, you can lose a recording:** its `audio-loudness normalize` and `mix` can overwrite the source if the output is the same file written another way, such as `./voice.wav`, a link or `file:voice.wav`. It is fixed on `main`. If you stay on v0.1.0, write to a new file name in another folder.
 
 ## Install
 
@@ -37,7 +37,7 @@ audio-loudness mix voice.wav music.wav final.wav --music-db -10 --lufs -14
 
 Without `--captions`, `video-a11y-check` uses `talk.srt` or `talk.vtt` next to the video, or an embedded subtitle stream. `--skip-captions` checks flashes only.
 
-The media and caption file names (`talk.mp4`, `subs.vtt`, `raw.wav`, `voice.wav`, ...) stand for your own files; the repository ships no media. In `normalize` and `mix` the last file name is the output. A passing check may print only `PASS` and the criterion number (for example `PASS 1.2.2`).
+The media and caption file names (`talk.mp4`, `subs.vtt`, `raw.wav`, `voice.wav`, ...) stand for your own files; the repository ships no media. In `normalize` and `mix` the last file name is the output. The output must be a plain path or `file:`. `ffmpeg` prefixes that can end in a local file, such as `tee:` or `md5:`, are refused; network addresses, such as `icecast://`, are still accepted. If the input is a list that names other files, such as `.ffconcat` or `.m3u8`, the tool does not look inside it: do not write the output over a file that the list names. A passing check may print only `PASS` and the criterion number (for example `PASS 1.2.2`).
 
 Exit codes: `0` passed, `1` failed, `2` error. `examples/talk.example.srt` is a sample caption file; pass it with `--captions`.
 

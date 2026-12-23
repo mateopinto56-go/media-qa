@@ -11,7 +11,7 @@ Dos comprobaciones de calidad de vídeo y audio por línea de comandos, sin depe
 
 > **Problema conocido (22 de diciembre de 2026):** `video-a11y-check` puede aprobar un vídeo con destellos peligrosos. Pasa cuando mira menos cuadros por segundo de los que tiene el vídeo (vídeos de 50 y 60 fps con el valor de fábrica, o un `--fps` bajo) y cuando el parpadeo sube y baja alrededor del brillo del primer cuadro sin alejarse mucho de él. No te fíes de un `PASS 2.3.1` hasta que este aviso desaparezca y, entonces, vuelve a comprobar tus vídeos.
 
-> **Problema conocido, puedes perder una grabación (22 de diciembre de 2026):** `audio-loudness normalize` y `mix` escriben encima de un archivo de origen si la salida es ese mismo archivo escrito de otra manera, y aun así salen con 0. Una grabación larga puede quedar cortada a unos segundos. En la v0.1.0 pasa con `./voz.wav`, la ruta completa, un enlace al archivo, otras mayúsculas en macOS o el prefijo `file:`. `main` rechaza todos esos casos menos `file:`, como en `normalize voz.wav file:voz.wav`. En `mix` puede pasarle a la voz y a la música. Hasta que esté arreglado, escribe siempre en un archivo con nombre nuevo y en otra carpeta.
+> **Si usas la v0.1.0, puedes perder una grabación:** su `audio-loudness normalize` y su `mix` pueden sobrescribir el original si la salida es el mismo archivo escrito de otra forma, como `./voz.wav`, un enlace o `file:voz.wav`. Está arreglado en `main`. Si sigues con la v0.1.0, escribe en un archivo con nombre nuevo y en otra carpeta.
 
 ## Instalación
 
@@ -37,7 +37,7 @@ audio-loudness mix voice.wav music.wav final.wav --music-db -10 --lufs -14
 
 Sin `--captions`, `video-a11y-check` usa `talk.srt` o `talk.vtt` junto al vídeo, o una pista de subtítulos incrustada. `--skip-captions` revisa solo los destellos.
 
-Los nombres de vídeo, audio y subtítulos (`talk.mp4`, `subs.vtt`, `raw.wav`, `voice.wav`, ...) representan tus propios archivos; el repositorio no trae medios. En `normalize` y `mix` el último nombre es la salida. Una comprobación superada puede imprimir solo `PASS` y el número del criterio (por ejemplo `PASS 1.2.2`).
+Los nombres de vídeo, audio y subtítulos (`talk.mp4`, `subs.vtt`, `raw.wav`, `voice.wav`, ...) representan tus propios archivos; el repositorio no trae medios. En `normalize` y `mix` el último nombre es la salida. La salida tiene que ser una ruta normal o `file:`. Los prefijos de `ffmpeg` que pueden acabar en un archivo local, como `tee:` o `md5:`, se rechazan; las direcciones de red, como `icecast://`, se siguen admitiendo. Si la entrada es una lista que nombra otros archivos, como `.ffconcat` o `.m3u8`, la herramienta no mira dentro: no escribas la salida sobre un archivo que la lista nombre. Una comprobación superada puede imprimir solo `PASS` y el número del criterio (por ejemplo `PASS 1.2.2`).
 
 Códigos de salida: `0` pasa, `1` falla, `2` error. `examples/talk.example.srt` es un archivo de subtítulos de muestra; pásalo con `--captions`.
 

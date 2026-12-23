@@ -124,8 +124,16 @@ def main(argv=None):
         print("FAIL " + "; ".join(problems) if problems else "PASS %.1f LUFS, %.1f dBTP" % (m["lufs"], m["true_peak_db"]))
         return 1 if problems else 0
     # ffmpeg only notices this when both names are spelled the same; otherwise it empties the source before reading it
-    for src in [a.input] if a.cmd == "normalize" else [a.voice, a.music]:
-        if os.path.exists(src) and os.path.exists(a.output) and os.path.samefile(src, a.output):
+    out = mqa.local_file(a.output)
+    if out is None:
+        mqa.die("error: cannot tell which file the output %s is, and it could be an input: use a plain path" % a.output)
+    for src in ([a.input] if a.cmd == "normalize" else [a.voice, a.music]) if os.path.exists(out) else []:
+        name = mqa.local_file(src)
+        if name is None:
+            mqa.die("error: the output %s exists, and cannot tell if the input %s reads it: choose another output" % (a.output, src))
+        name = name or "/dev/stdin"  # mix voice.wav - out.wav < out.wav
+        # on macOS, the path of the standard input gives another device number than the file it comes from
+        if os.path.exists(name) and os.path.samestat(os.fstat(0) if os.path.realpath(name) == "/dev/fd/0" else os.stat(name), os.stat(out)):
             mqa.die("error: the output %s is the same file as the input %s: choose another output" % (a.output, src))
     if a.cmd == "normalize":
         normalize(a.input, a.output, a.lufs, a.true_peak, a.lra)
