@@ -567,10 +567,26 @@ class AudioCli(unittest.TestCase):
     @unittest.skipUnless(os.path.exists("/dev/stdin"), "no /dev/stdin")
     def test_output_that_is_the_standard_input_is_refused(self):
         here, places = self.own_folder()
-        for name in ("-", "/dev/stdin", "/dev/fd/0"):
+        for name in ("-", "/dev/stdin", "/dev/fd/0", "/dev/fd/00"):
+            if name != "-" and not os.path.exists(name): continue  # Linux does not take /dev/fd/00
             for args in places(name):
                 with open(here / "own.wav", "rb") as source:
                     self.assert_refused(here, args + ("own.wav",), "same file", stdin=source)
+
+    @unittest.skipUnless(os.path.exists("/dev/stdin"), "no /dev/stdin")
+    def test_a_file_as_standard_input_can_be_read_again(self):
+        # < voice.wav is a file and not a pipe: every program that opens it gets it from the start
+        here, _ = self.own_folder()
+        for src, out in (("own.wav", "by-name.wav"), ("/dev/stdin", "by-stdin.wav")):
+            with open(here / "own.wav", "rb") as source:
+                r = tool("audio-loudness", "normalize", src, out, cwd=here, stdin=source)
+            self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual((here / "by-stdin.wav").read_bytes(), (here / "by-name.wav").read_bytes())
+
+    def test_network_addresses_are_not_local_files(self):
+        for scheme in ("http", "https", "rtmp", "rtmps", "udp", "icecast", "srtp", "sctp", "rist", "gopher", "gophers"):
+            with self.subTest(scheme=scheme):
+                self.assertEqual(mqa.local_file(scheme + "://127.0.0.1:9/x.mp3"), "")
 
     def test_nothing_is_written_if_the_name_does_not_say_which_file_it_is(self):
         here, places = self.own_folder()
@@ -714,6 +730,13 @@ class AudioCli(unittest.TestCase):
         self.assertIn("true peak", r.stdout)
         self.assertIn("-40.0", r.stdout)
         self.assertNotIn("-inf", r.stdout)
+
+    def test_without_a_loudness_limit_a_short_sound_is_checked_by_its_peak(self):
+        burst = TMP / "short.wav"
+        ff("-f", "lavfi", "-i", "sine=f=440:d=0.2", "-ar", "48000", burst)
+        for peak, code in (("-1", 0), ("-40", 1)):
+            r = tool("audio-loudness", "check", burst, "--tolerance", "inf", "--max-true-peak", peak)
+            self.assertEqual(r.returncode, code, r.stdout + r.stderr)
 
 
 @unittest.skipUnless(HAVE_FFMPEG, "ffmpeg not installed")
