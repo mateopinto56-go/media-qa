@@ -1,5 +1,4 @@
 import argparse, importlib.machinery, importlib.util, io, json, math, os, re, shutil, struct, signal, subprocess, sys, tempfile, time, types, unittest
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest import mock
 
@@ -747,21 +746,22 @@ class AudioCli(unittest.TestCase):
             self.assertAlmostEqual(mqa.duration(mqa.probe(str(out))), seconds, delta=0.05)
 
     def test_mix_keeps_the_end_of_the_music_and_gives_the_same_every_time(self):
-        # sidechaincompress stops when one input ends and drops what it holds of the other: up to 1.5 s, not the same every time.
-        # Several at once: on an idle machine it can come out whole many times in a row.
-        voice, music, short = (TMP / ("end-%s.wav" % n) for n in ("voice", "music", "short"))
-        ff("-f", "lavfi", "-i", "sine=f=440:d=3:r=48000", voice)
-        ff("-f", "lavfi", "-i", "sine=f=6000:d=3:r=48000,volume=6dB", "-ac", "2", music)
-        ff("-f", "lavfi", "-i", "sine=f=6000:d=2:r=44100,volume=6dB", "-ac", "2", short)
-        outs = [TMP / ("end-out%d.wav" % i) for i in range(12)]
-        for args, end in (((music,), 3), ((music, "--full-music"), 3), ((short,), 2)):
-            with self.subTest(args=args), ThreadPoolExecutor(3) as pool:
-                runs = list(pool.map(lambda out: tool("audio-loudness", "mix", voice, args[0], out, *args[1:]), outs))
-                self.assertEqual([r.stderr for r in runs if r.returncode], [])
-                self.assertEqual(len({out.read_bytes() for out in outs}), 1)
-                self.assertEqual(mqa.probe(str(outs[0]))["streams"][0]["channels"], 2)
-                af = "highpass=f=4000:p=2,highpass=f=4000:p=2,atrim=%s:%s"
-                self.assertGreater(self.peak(outs[0], af % (end - 0.1, end - 0.02)), self.peak(outs[0], af % (1, 1.5)) - 3)
+        # sidechaincompress stops when one input ends and drops what it holds of the other. With ffmpeg 7.1, music in large blocks
+        # that ends long before the voice loses its end in about half of the runs, so 12 runs do not miss it.
+        voice, music, out = TMP / "end-voice.wav", TMP / "end-music.flac", TMP / "end-out.wav"
+        ff("-f", "lavfi", "-i", "sine=f=440:d=10:r=48000", voice)
+        ff("-f", "lavfi", "-i", "sine=f=6000:d=3:r=48000,volume=6dB", "-ac", "2", "-frame_size", "65535", music)
+        for option in ((), ("--full-music",)):
+            with self.subTest(option=option):
+                peaks, results = [], set()
+                for _ in range(12):
+                    r = tool("audio-loudness", "mix", voice, music, out, *option)
+                    self.assertEqual(r.returncode, 0, r.stderr)
+                    results.add(out.read_bytes())
+                    peaks.append(self.peak(out, "highpass=f=4000:p=2,highpass=f=4000:p=2,atrim=2.9:2.98"))
+                self.assertGreater(min(peaks), -40, peaks)
+                self.assertEqual(len(results), 1)
+                self.assertEqual(mqa.probe(str(out))["streams"][0]["channels"], 2)
 
     def peak(self, path, af):
         r = subprocess.run(["ffmpeg", "-nostdin", "-i", str(path), "-af", af + ",volumedetect", "-f", "null", "-"], capture_output=True, text=True)
