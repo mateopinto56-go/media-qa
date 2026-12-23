@@ -26,17 +26,14 @@ TICKS = 30  # per second, only to measure how much of the video was decoded
 
 
 def find_captions(video, explicit, info):
-    if explicit:
-        try:
-            with open(explicit, errors="replace") as fh:
-                return mqa.parse_cues(fh.read()), explicit
-        except OSError as e:
-            mqa.die("error: cannot read %s: %s" % (explicit, e.strerror))
     base = os.path.splitext(video)[0]
-    for ext in (".srt", ".vtt"):
-        if os.path.exists(base + ext):
-            with open(base + ext, errors="replace") as fh:
-                return mqa.parse_cues(fh.read()), base + ext
+    for name in [explicit] if explicit else [base + ".srt", base + ".vtt"]:
+        if explicit or os.path.exists(name):
+            try:
+                with open(name, errors="replace") as fh:
+                    return mqa.parse_cues(fh.read()), name
+            except OSError as e:
+                mqa.die("error: cannot read %s: %s" % (name, e.strerror))
     if any(s.get("codec_type") == "subtitle" for s in info.get("streams", [])):
         mqa.need_file(video)
         r = mqa.run(["ffmpeg", "-nostdin", "-v", "error", "-i", video, "-map", "0:s:0", "-f", "srt", "-"])

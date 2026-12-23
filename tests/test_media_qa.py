@@ -834,9 +834,9 @@ class FailingFfmpeg(unittest.TestCase):
         (d / "ffmpeg").chmod(0o755)
         return dict(os.environ, PATH=str(d) + os.pathsep + os.environ["PATH"])
 
-    def assert_error(self, r):
+    def assert_error(self, r, message="ffmpeg"):
         self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
-        self.assertIn("ffmpeg", r.stderr)
+        self.assertIn(message, r.stderr)
         self.assertNotIn("Traceback", r.stderr)
 
     def test_flash_decode_failure(self):
@@ -850,6 +850,23 @@ class FailingFfmpeg(unittest.TestCase):
     def test_embedded_subtitle_failure(self):
         env = self.fake("printf '1\\n00:00:00,000 --> 00:00:01,000\\nhi\\n'\nexit 1\n")
         self.assert_error(tool("video-a11y-check", self.video, "--skip-flash", "--speech", "0:1", env=env))
+
+    def test_captions_next_to_the_video_that_cannot_be_read(self):
+        for ext in (".srt", ".vtt"):
+            for kind in ("folder", "no permission"):
+                here = Path(tempfile.mkdtemp(dir=TMP))
+                shutil.copy(self.video, here / "talk.mkv")
+                captions = here / ("talk" + ext)
+                if kind == "folder":
+                    captions.mkdir()
+                else:
+                    captions.write_text("1\n00:00:00,000 --> 00:00:01,000\nhi\n")
+                    captions.chmod(0)
+                    if os.access(captions, os.R_OK):
+                        continue  # root reads everything
+                r = tool("video-a11y-check", here / "talk.mkv", "--skip-flash")
+                with self.subTest(ext=ext, kind=kind):
+                    self.assert_error(r, "cannot read %s" % captions)
 
     def test_embedded_subtitles_in_latin1_are_read(self):
         env = self.fake("printf '1\\n00:00:00,000 --> 00:00:01,000\\nse\\361or\\n'\n")
