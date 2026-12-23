@@ -4,13 +4,13 @@
   audio-loudness measure FILE [--json]
   audio-loudness check FILE [--lufs -14] [--tolerance 1.0] [--max-true-peak -1.0]       exit 0 ok, 1 out of range
   audio-loudness normalize IN OUT [--lufs -14] [--true-peak -1.5] [--lra 11]            two passes, linear when ffmpeg allows it
-  audio-loudness mix VOICE MUSIC OUT [--music-db -10] [--lufs -14] [--true-peak -1.5]   duck music under the voice, then normalize
+  audio-loudness mix VOICE MUSIC OUT [--music-db -10] [--lufs -14] [--true-peak -1.5] [--full-music]   duck music under the voice, then normalize
 
 normalize measures first and then applies the measured values. The gain is linear when ffmpeg allows it;
 if it would exceed the true-peak limit, or the source loudness range is above --lra or measures 0, loudnorm falls back to
 dynamic mode (the gain changes over time) without saying so. mix lowers the music with a sidechain compressor
 keyed by the voice, sums both, and normalizes the result in the same way, with a loudness range of 11. The mix lasts as long
-as the longer of the two; to end it with the voice, cut the music first.
+as the voice; with --full-music, music that is longer goes on to its end.
 Both measure the result; if it is more than 0.5 LUFS away from --lufs, they print a warning on stderr and still exit 0.
 In check, --tolerance inf and --max-true-peak inf mean no limit; nan is an error.
 Exit codes: 0 ok, 1 check failed, 2 error.
@@ -72,13 +72,13 @@ def normalize(src, dst, lufs, tp, lra):
     write(["-i", src, "-vn", "-af", loudnorm_filter(m, lufs, tp, lra) + ",aresample=" + sample_rate(src)], dst, lufs)
 
 
-def mix(voice, music, dst, music_db, lufs, tp):
+def mix(voice, music, dst, music_db, lufs, tp, full_music):
     voice_seconds, music_seconds = (mqa.duration(mqa.probe(p)) for p in (voice, music))
-    if 0 < voice_seconds < music_seconds - 0.5:
-        print("note: the music is longer than the voice, so the output lasts %.1fs and not %.1fs" % (music_seconds, voice_seconds), file=sys.stderr)
-    # apad: without it the compressor, and the music with it, stops where the voice ends
-    graph = ("[1:a]volume=%sdB[m];[0:a]asplit=2[v0][v2];[v0]apad[v1];[m][v1]sidechaincompress=threshold=0.04:ratio=8:attack=20:release=500[d];"
-             "[d][v2]amix=inputs=2:normalize=0:duration=longest" % music_db)
+    if not full_music and 0 < voice_seconds < music_seconds - 0.5:
+        print("note: the mix ends with the voice: the last %.1fs of the music were left out (--full-music keeps them)" % (music_seconds - voice_seconds), file=sys.stderr)
+    # the compressor, and the music with it, stops where its key ends: apad makes the key outlast the music
+    graph = ("[1:a]volume=%sdB[m];[0:a]asplit=2[v0][v2];[v0]%s[v1];[m][v1]sidechaincompress=threshold=0.04:ratio=8:attack=20:release=500[d];"
+             "[d][v2]amix=inputs=2:normalize=0:duration=longest" % (music_db, "apad" if full_music else "anull"))
     m = measure(voice, filter_complex=graph, extra_inputs=("-i", music))
     full = graph + "," + loudnorm_filter(m, lufs, tp, 11) + ",aresample=" + sample_rate(voice)
     write(["-i", voice, "-i", music, "-filter_complex", full], dst, lufs)
@@ -93,6 +93,7 @@ def main(argv=None):
     s = sp.add_parser("normalize"); s.add_argument("input"); s.add_argument("output")
     s.add_argument("--lufs", type=float, default=-14.0); s.add_argument("--true-peak", type=float, default=-1.5); s.add_argument("--lra", type=float, default=11.0)
     s = sp.add_parser("mix"); s.add_argument("voice"); s.add_argument("music"); s.add_argument("output")
+    s.add_argument("--full-music", action="store_true", help="when the music is longer than the voice, go on to its end")
     s.add_argument("--music-db", type=float, default=-10.0); s.add_argument("--lufs", type=float, default=-14.0); s.add_argument("--true-peak", type=float, default=-1.5)
     a = ap.parse_args(argv)
     mqa.need("ffmpeg")
@@ -136,7 +137,7 @@ def main(argv=None):
     if a.cmd == "normalize":
         normalize(a.input, a.output, a.lufs, a.true_peak, a.lra)
     else:
-        mix(a.voice, a.music, a.output, a.music_db, a.lufs, a.true_peak)
+        mix(a.voice, a.music, a.output, a.music_db, a.lufs, a.true_peak, a.full_music)
     print("wrote", a.output)
     return 0
 

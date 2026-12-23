@@ -535,15 +535,16 @@ class AudioCli(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertLess(abs(self.lufs(out) + 16), 1.5)
 
-    def test_mix_lasts_as_long_as_the_longest_input(self):
+    def test_mix_ends_with_the_voice_unless_the_full_music_is_asked_for(self):
         short, long, out = TMP / "short.wav", TMP / "long.wav", TMP / "mixlen.wav"
         ff("-f", "lavfi", "-i", "sine=d=3:r=48000", short)
         ff("-f", "lavfi", "-i", "sine=f=300:d=10:r=48000", long)
-        for voice, music, note in ((short, long, True), (long, short, False), (long, long, False)):
-            r = tool("audio-loudness", "mix", voice, music, out)
+        for voice, music, option, seconds, note in ((short, long, (), 3, True), (short, long, ("--full-music",), 10, False),
+                                                    (long, short, (), 10, False), (long, short, ("--full-music",), 10, False)):
+            r = tool("audio-loudness", "mix", voice, music, out, *option)
             self.assertEqual(r.returncode, 0, r.stderr)
-            self.assertAlmostEqual(mqa.duration(mqa.probe(str(out))), 10, delta=0.2)
-            self.assertEqual("the music is longer than the voice" in r.stderr, note, r.stderr)
+            self.assertAlmostEqual(mqa.duration(mqa.probe(str(out))), seconds, delta=0.05)
+            self.assertEqual("the last 7.0s of the music were left out" in r.stderr, note, r.stderr)
 
     def peak(self, path, af):
         r = subprocess.run(["ffmpeg", "-nostdin", "-i", str(path), "-af", af + ",volumedetect", "-f", "null", "-"], capture_output=True, text=True)
@@ -553,7 +554,7 @@ class AudioCli(unittest.TestCase):
         voice, music, out = TMP / "duck-voice.wav", TMP / "duck-music.wav", TMP / "duck.wav"
         ff("-f", "lavfi", "-i", "sine=f=440:d=4:r=48000,volume=12dB", voice)
         ff("-f", "lavfi", "-i", "sine=f=6000:d=10:r=48000,volume=6dB", music)
-        self.assertEqual(tool("audio-loudness", "mix", voice, music, out).returncode, 0)
+        self.assertEqual(tool("audio-loudness", "mix", voice, music, out, "--full-music").returncode, 0)
         only_music = "highpass=f=4000:p=2,highpass=f=4000:p=2,"
         self.assertGreater(self.peak(out, only_music + "atrim=7:9"), self.peak(out, only_music + "atrim=1:3") + 6)
 
