@@ -1,5 +1,5 @@
 """Shared helpers: run ffmpeg/ffprobe, parse subtitles, detect speech."""
-import argparse, json, math, re, shutil, subprocess, sys
+import argparse, json, math, os, re, shutil, subprocess, sys
 
 SRT_TIME = re.compile(r"(?:(\d+):)?(\d{1,2}):(\d{2})[.,](\d{1,3})\s*-->\s*(?:(\d+):)?(\d{1,2}):(\d{2})[.,](\d{1,3})")
 
@@ -38,6 +38,18 @@ def need(tool):
 def run(cmd, **kw):
     # ffmpeg prints the tags of a file as they are, and old files hold Latin-1
     return subprocess.run(cmd, capture_output=True, encoding="utf-8", errors="replace", **kw)
+
+
+def read_once(path):
+    """True for a pipe or standard input: what one program reads from it is gone for the next one."""
+    return (path == "-" or path.startswith(("pipe:", "fd:")) or os.path.realpath(path).startswith("/dev/fd/")
+            or os.path.exists(path) and not os.path.isfile(path) and not os.path.isdir(path))
+
+
+def need_file(path):
+    """Call it before a second read: the start of a pipe is gone by then, and what is left could pass."""
+    if read_once(path):
+        die("error: %s can be read only once, and this needs more than one read: save it to a file first" % path)
 
 
 def probe(path):
@@ -166,6 +178,7 @@ def overlap(a, b):
 def speech_ranges(path, info, noise_db=-35, min_silence=0.5):
     """Speech = all the sound that is not silence (ffmpeg silencedetect). [] if there is no audio."""
     need("ffmpeg")
+    need_file(path)
     r = run(["ffmpeg", "-nostdin", "-i", path, "-vn", "-af", "silencedetect=n=%ddB:d=%s" % (noise_db, min_silence), "-f", "null", "-"])
     if r.returncode:
         die("error: ffmpeg failed: %s" % r.stderr.strip()[-300:])

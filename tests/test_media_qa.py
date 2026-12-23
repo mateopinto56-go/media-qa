@@ -425,6 +425,48 @@ class AudioCli(unittest.TestCase):
         self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
         self.assertIn("cannot read", r.stderr)
 
+    def piped(self, name, *args, source):
+        # cat, and not a file as standard input: this is what a shell pipe gives
+        with subprocess.Popen(["cat", str(source)], stdout=subprocess.PIPE) as cat:
+            return tool(name, *args, stdin=cat.stdout)
+
+    def test_piped_sound_is_measured_whole(self):
+        # loud first and quiet later: whoever reads the start before ffmpeg does, measures only the quiet part
+        for ext, codec in (("wav", "pcm_s16le"), ("flac", "flac"), ("mp3", "libmp3lame"), ("aac", "aac")):
+            path = TMP / ("piped." + ext)
+            ff("-f", "lavfi", "-i", "sine=f=440:d=40,volume=eval=frame:volume='if(lt(t,5),4,0.2)'", "-c:a", codec, path)
+            whole = tool("audio-loudness", "measure", path).stdout
+            for name in ("-", "/dev/stdin"):
+                r = self.piped("audio-loudness", "measure", name, source=path)
+                self.assertEqual((r.returncode, r.stdout), (0, whole), "%s %s: %s" % (ext, name, r.stderr))
+
+    def test_piped_clipping_at_the_start_is_not_a_pass(self):
+        path = TMP / "clips.aac"
+        ff("-f", "lavfi", "-i", "sine=f=440:d=60,volume=eval=frame:volume='if(lt(t,1),12,1)'", "-b:a", "128k", path)
+        for name, source in ((path, path), ("-", path), ("/dev/stdin", path)):
+            r = self.piped("audio-loudness", "check", name, "--lufs", "-20", "--tolerance", "15", "--max-true-peak", "-1", source=source)
+            self.assertEqual(r.returncode, 1, "%s: %s%s" % (name, r.stdout, r.stderr))
+            self.assertIn("true peak", r.stdout)
+
+    def test_piped_input_that_must_be_read_twice_is_refused(self):
+        voice, out = TMP / "piped-voice.mp3", TMP / "piped-out.wav"
+        ff("-i", self.loud, voice)
+        for args in (("normalize", "-", out), ("mix", "-", self.quiet, out), ("mix", self.loud, "/dev/stdin", out)):
+            r = self.piped("audio-loudness", *args, source=voice)
+            self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+            self.assertIn("save it to a file", r.stderr)
+            self.assertFalse(out.exists())
+        clip = TMP / "piped-flash.ts"  # it flashes only at the start, and then goes on long enough to hide it
+        ff("-f", "lavfi", "-i", "nullsrc=s=320x240:r=30:d=2,geq=lum='if(lt(mod(N,6),3),16,235)':cb=128:cr=128",
+           "-f", "lavfi", "-i", "nullsrc=s=320x240:r=30:d=8,geq=lum='random(1)*20+100':cb=128:cr=128", "-f", "lavfi", "-i", "sine=f=440:d=10",
+           "-filter_complex", "[0:v][1:v]concat=n=2:v=1[v]", "-map", "[v]", "-map", "2:a", "-c:v", "mpeg2video", "-q:v", "2", "-shortest", clip)
+        self.assertEqual(tool("video-a11y-check", clip, "--skip-captions").returncode, 1)
+        for args in (("--skip-captions",), ("--skip-flash",)):
+            for name in ("-", "/dev/stdin"):
+                r = self.piped("video-a11y-check", name, *args, source=clip)
+                self.assertEqual(r.returncode, 2, "%s %s: %s%s" % (name, args, r.stdout, r.stderr))
+                self.assertIn("save it to a file", r.stderr)
+
     def test_latin1_title_is_not_a_crash(self):
         # ffmpeg prints the tag as it is; WAV INFO tags are often Latin-1
         data, title = self.loud.read_bytes(), "Canci\u00f3n\0".encode("latin-1")

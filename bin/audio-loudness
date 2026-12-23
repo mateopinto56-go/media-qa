@@ -24,8 +24,6 @@ SILENT = "silent (no measurable loudness)"
 
 
 def measure(path, extra_filter=None, filter_complex=None, extra_inputs=()):
-    if not any(s.get("codec_type") == "audio" for s in mqa.probe(path).get("streams", [])):
-        mqa.die("error: %s has no audio stream" % path)
     f = "loudnorm=I=-23:TP=-2:LRA=11:print_format=json"
     if filter_complex:
         cmd = ["ffmpeg", "-nostdin", "-hide_banner", "-i", path, *extra_inputs, "-filter_complex", filter_complex + ",%s" % f, "-f", "null", "-"]
@@ -33,6 +31,9 @@ def measure(path, extra_filter=None, filter_complex=None, extra_inputs=()):
         cmd = ["ffmpeg", "-nostdin", "-hide_banner", "-i", path, "-vn", "-af", f, "-f", "null", "-"]
     r = mqa.run(cmd)
     m = re.search(r"\{[^{}]*\"input_i\"[^{}]*\}", r.stderr, re.S)
+    # ffprobe only explains a failure: before ffmpeg, it would take the start of a pipe and leave the rest to be measured
+    if (r.returncode or not m) and not mqa.read_once(path) and not any(s.get("codec_type") == "audio" for s in mqa.probe(path).get("streams", [])):
+        mqa.die("error: %s has no audio stream" % path)
     if r.returncode:
         mqa.die("error: ffmpeg failed: %s" % r.stderr.strip()[-300:])
     if not m:
@@ -132,6 +133,7 @@ def main(argv=None):
         return 1 if problems else 0
     # ffmpeg only notices this when both names are spelled the same; otherwise it empties the source before reading it
     for src in [a.input] if a.cmd == "normalize" else [a.voice, a.music]:
+        mqa.need_file(src)
         if os.path.exists(src) and os.path.exists(a.output) and os.path.samefile(src, a.output):
             mqa.die("error: the output %s is the same file as the input %s: choose another output" % (a.output, src))
     if a.cmd == "normalize":
