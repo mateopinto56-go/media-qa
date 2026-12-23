@@ -667,8 +667,11 @@ class AudioCli(unittest.TestCase):
                 self.assertIn("decoded only", r.stderr); self.assertEqual(r.stdout, "")
 
     def test_check_accepts_whole_files_whatever_they_declare(self):
-        whole = {name: TMP / name for name in ("gap.mka", "longer.mp4", "late.mp4", "two.m4a", "source.flac", "copied.flac")}
+        whole = {name: TMP / name for name in ("gap.mka", "last-gap.mka", "short.m4a", "short.mka", "short.aiff", "longer.mp4", "late.mp4", "two.m4a", "source.flac", "copied.flac")}
         ff("-f", "lavfi", "-i", "sine=d=6", "-af", "asetpts='PTS+gt(T,2)*5/TB'", "-c:a", "aac", whole["gap.mka"])
+        ff("-f", "lavfi", "-i", "sine=d=6", "-af", "asetpts='PTS+gt(T,5)*5/TB'", "-c:a", "aac", whole["last-gap.mka"])
+        for name in ("short.m4a", "short.mka", "short.aiff"):
+            ff("-f", "lavfi", "-i", "sine=d=2", whole[name])
         ff("-f", "lavfi", "-i", "color=c=gray:s=64x64:r=10:d=9", "-i", self.loud, "-c:v", "mpeg4", "-c:a", "aac", whole["longer.mp4"])
         ff("-f", "lavfi", "-i", "color=c=gray:s=64x64:r=10:d=9", "-itsoffset", "4", "-i", self.loud, "-c:v", "mpeg4", "-c:a", "aac", whole["late.mp4"])
         ff("-f", "lavfi", "-i", "sine=d=8", "-f", "lavfi", "-i", "sine=d=2", "-map", "0", "-map", "1", "-c:a", "aac", whole["two.m4a"])
