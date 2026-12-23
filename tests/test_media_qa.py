@@ -30,6 +30,9 @@ def reject_json_constant(value):
     raise ValueError("invalid JSON constant: %s" % value)
 
 
+# for a fake ffmpeg: go to the folder where the times of the frames are asked for, if they are
+TO_THE_TIMES = r"""for a; do case "$a" in *file=*/frames.txt*) cd "$(printf %s "$a" | sed 's|.*file=\(.*\)/frames.txt.*|\1|')";; esac; done
+"""
 # for a fake ffmpeg: 30 black 32x18 frames in one second, with their times
 ONE_SECOND = """for i in 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29; do
 echo "frame:$i pts:$((i * 33333)) pts_time:0"; done | tee frames.txt > ticks.txt
@@ -137,9 +140,10 @@ class FlashArea(unittest.TestCase):
         lit = bytes(levels.get((x, y), 0) for y in range(grid[1]) for x in range(grid[0]))
         raw = b"".join(lit if i // 3 % 2 else bytes(len(lit)) for i in range(60))
 
-        def ffmpeg(cmd, cwd, **kw):
+        def ffmpeg(cmd, **kw):
+            folder = re.search(r"file=([^,]*)/frames\.txt", " ".join(cmd)).group(1)
             for name in ("frames.txt", "ticks.txt"):
-                Path(cwd, name).write_text("".join("frame:%d pts:%d pts_time:0\nk=1\n" % (i, i * 1000000 // 30) for i in range(60)))
+                Path(folder, name).write_text("".join("frame:%d pts:%d pts_time:0\nk=1\n" % (i, i * 1000000 // 30) for i in range(60)))
             return types.SimpleNamespace(stdout=io.BytesIO(raw), wait=lambda: 0)
         info = {"streams": [dict(stream, codec_type="video", width=width, height=height, duration="2.0")]}
         with mock.patch.object(self.cli.subprocess, "Popen", side_effect=ffmpeg), mock.patch.object(self.cli.mqa, "sync_option", return_value="-vsync"):
@@ -451,7 +455,7 @@ class AudioCli(unittest.TestCase):
     def test_piped_input_that_must_be_read_twice_is_refused(self):
         voice, out = TMP / "piped-voice.mp3", TMP / "piped-out.wav"
         ff("-i", self.loud, voice)
-        for args in (("normalize", "-", out), ("mix", "-", self.quiet, out), ("mix", self.loud, "/dev/stdin", out)):
+        for args in (("normalize", "-", out), ("normalize", "file:/dev/stdin", out), ("mix", "-", self.quiet, out), ("mix", self.loud, "/dev/stdin", out)):
             r = self.piped("audio-loudness", *args, source=voice)
             self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
             self.assertIn("save it to a file", r.stderr)
@@ -780,6 +784,23 @@ class FlashSampling(unittest.TestCase):
             r = self.check(whole, code, "--json")
             self.assertEqual(json.loads(r.stdout)["checks"][0]["frames"], 120)
 
+    def test_every_name_that_ffmpeg_opens_from_this_folder(self):
+        # image sequences, file: and concat: worked in v0.1.0; none of them is the name of a file that exists
+        here = Path(tempfile.mkdtemp(dir=TMP))
+        for name, hz, code in (("calm", 0, 0), ("flash", 5, 1)):
+            clip = self.video(str(here / (name + ".ts")), 30, hz)
+            ff("-i", clip, here / (name + "%03d.png"))
+            for source in (name + "%03d.png", here / (name + "%03d.png"), "file:" + name + ".ts", "concat:%s.ts|%s.ts" % (name, name), name + ".ts"):
+                r = tool("video-a11y-check", source, "--skip-captions", cwd=here)
+                self.assertEqual(r.returncode, code, "%s: %s%s" % (source, r.stdout, r.stderr))
+
+    @unittest.skipUnless(os.name == "posix", "Windows does not allow these names")
+    def test_temporary_folder_with_signs_that_filters_use(self):
+        odd = TMP / "a:b'c,d[e];f\\g=h %d \u00e9"
+        odd.mkdir()
+        r = tool("video-a11y-check", self.video("odd-tmp.mp4", 30, 5), "--skip-captions", env=dict(os.environ, TMPDIR=str(odd)))
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+
     def test_still_picture_at_the_end_is_not_a_truncated_file(self):
         video = TMP / "still-end.mp4"
         ff("-f", "lavfi", "-i", "color=c=gray:s=64x64:r=10:d=6", "-vf", "select='lt(t,1)+eq(n,50)'", "-c:v", "mpeg4", *PASSTHROUGH, video)
@@ -798,7 +819,7 @@ class FailingFfmpeg(unittest.TestCase):
 
     def fake(self, body):
         d = Path(tempfile.mkdtemp())
-        (d / "ffmpeg").write_text("#!/bin/sh\n" + body)
+        (d / "ffmpeg").write_text("#!/bin/sh\n" + TO_THE_TIMES + body)
         (d / "ffmpeg").chmod(0o755)
         return dict(os.environ, PATH=str(d) + os.pathsep + os.environ["PATH"])
 
@@ -880,7 +901,7 @@ class TruncatedVideo(unittest.TestCase):
         video = TMP / "partial.mp4"
         ff(*self.PICTURE, "-c:v", "mpeg4", video)
         d = Path(tempfile.mkdtemp())
-        (d / "ffmpeg").write_text("#!/bin/sh\n" + ONE_SECOND)  # 1 s of 4 s
+        (d / "ffmpeg").write_text("#!/bin/sh\n" + TO_THE_TIMES + ONE_SECOND)  # 1 s of 4 s
         (d / "ffmpeg").chmod(0o755)
         self.assert_truncated(self.flash(video, env=dict(os.environ, PATH=str(d) + os.pathsep + os.environ["PATH"])))
 

@@ -42,6 +42,7 @@ def run(cmd, **kw):
 
 def read_once(path):
     """True for a pipe or standard input: what one program reads from it is gone for the next one."""
+    path = path[5:] if path.startswith("file:") else path
     return (path == "-" or path.startswith(("pipe:", "fd:")) or os.path.realpath(path).startswith("/dev/fd/")
             or os.path.exists(path) and not os.path.isfile(path) and not os.path.isdir(path))
 
@@ -63,6 +64,11 @@ def probe(path):
 def sync_option():
     """The ffmpeg option that takes "passthrough": -vsync until 5.0, -fps_mode since 5.1."""
     return "-fps_mode" if "-fps_mode" in run(["ffmpeg", "-v", "error", "-h", "long"]).stdout else "-vsync"
+
+
+def filter_value(path):
+    """A path as the value of an option in a filter graph: ffmpeg undoes one level for the graph and one for the option."""
+    return re.sub(r"([\\'\[\],;])", r"\\\1", re.sub(r"([\\':])", r"\\\1", path))
 
 
 def printed_times(path):

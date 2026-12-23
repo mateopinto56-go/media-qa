@@ -87,13 +87,15 @@ def check_flashes(video, info, a):
     # Every decoded frame is measured: a lower rate can show a flash as a still picture, and no fixed rate fits a variable one.
     # frames.txt gets the time of each frame. ticks.txt gets a steady count up to the end of the last one, for the length.
     log = "settb=AVTB,metadata=add:key=k:value=1,metadata=print:file=%s"
-    graph = "scale=%d:%d:flags=area,format=gray,split[a][b];[b]fps=%d,%s,nullsink;[a]%s" % (gw, gh, TICKS, log % "ticks.txt", log % "frames.txt")
+    graph = "scale=%d:%d:flags=area,format=gray,split[a][b];[b]fps=%d,%s,nullsink;[a]%s"
     # -reinit_filter 0: a change of picture size halfway would start both files again; scale adapts by itself.
-    source = os.path.abspath(video) if os.path.exists(video) else video  # ffmpeg runs in another folder
-    cmd = ["ffmpeg", "-nostdin", "-v", "error", "-reinit_filter", "0", "-i", source, "-an", "-vf", graph, mqa.sync_option(), "passthrough",
-           "-f", "rawvideo", "-pix_fmt", "gray", "-"]
+    # ffmpeg runs in this folder, not in the temporary one: img%03d.png, file:clip.mp4 and concat:a.ts|b.ts are relative to it.
     with tempfile.TemporaryDirectory() as tmp:
-        p = subprocess.Popen(cmd, stdout=subprocess.PIPE, cwd=tmp)
+        ticks, frames = (os.path.join(tmp, f) for f in ("ticks.txt", "frames.txt"))
+        graph %= (gw, gh, TICKS, log % mqa.filter_value(ticks), log % mqa.filter_value(frames))
+        cmd = ["ffmpeg", "-nostdin", "-v", "error", "-reinit_filter", "0", "-i", video, "-an", "-vf", graph, mqa.sync_option(), "passthrough",
+               "-f", "rawvideo", "-pix_fmt", "gray", "-"]
+        p = subprocess.Popen(cmd, stdout=subprocess.PIPE)
         i = 0
         while True:
             buf = p.stdout.read(n)
@@ -103,7 +105,7 @@ def check_flashes(video, info, a):
             i += 1
         if p.wait():
             mqa.die("error: ffmpeg failed while decoding %s" % video)
-        times, ticks = (mqa.printed_times(os.path.join(tmp, f)) for f in ("frames.txt", "ticks.txt"))
+        times, ticks = (mqa.printed_times(f) for f in (frames, ticks))
     if len(times) != i or None in times or times != sorted(times):
         mqa.die("error: cannot check flashes in %s: ffmpeg did not give a usable time for every frame" % video)
     det.retime(times)
