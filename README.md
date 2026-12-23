@@ -9,8 +9,6 @@ Two dependency-free command-line quality checks for video and audio, built on `f
 | `bin/video-a11y-check` | Mechanical checks for two WCAG 2.x criteria: **1.2.2 Captions (Prerecorded)** (do the caption cues cover the speech?) and **2.3.1 Three Flashes or Below Threshold** (block-level luminance flash analysis in 1-second windows). |
 | `bin/audio-loudness` | Measure loudness in LUFS, check it against a target and true-peak limit, normalize in two passes (`loudnorm`, linear when possible: ffmpeg switches to dynamic mode if the gain would exceed the true-peak limit, or if the source loudness range is above the target or measures 0), and mix voice over music with sidechain ducking. |
 
-> **Known problem (22 December 2026):** `video-a11y-check` can pass a video that has dangerous flashes. It happens when it samples fewer pictures per second than the video has (50 and 60 fps videos at the default rate, or a low `--fps`), and when the flashing goes above and below the brightness of the first picture without moving far from it. Do not rely on a `PASS 2.3.1` until this notice is gone, and then check your videos again.
-
 ## Install
 
 ```sh
