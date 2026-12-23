@@ -64,7 +64,7 @@ def write(args, rate, dst, lufs):
     if r.returncode:
         mqa.die("error: ffmpeg failed: %s" % r.stderr.strip()[-300:])
     # measure the file: in dynamic mode, what loudnorm says it wrote (output_i) can be 0.5 LU or more off
-    back = mqa.run(["ffmpeg", "-nostdin", "-hide_banner", "-i", dst, "-vn", "-af", "loudnorm=print_format=json", "-f", "null", "-"]).stderr if os.path.isfile(dst) else ""
+    back = mqa.run(["ffmpeg", "-nostdin", "-hide_banner", "-i", dst, "-vn", "-af", "loudnorm=print_format=json", "-f", "null", "-"]).stderr if os.path.isfile(mqa.on_disk(dst)) else ""
     got = re.search(r'"input_i"\s*:\s*"(-?[\d.]+)"', back) or re.search(r'"output_i"\s*:\s*"(-?[\d.]+)"', r.stderr)
     if got and abs(float(got.group(1)) - lufs) > 0.5:
         print("warning: the output measures %.1f LUFS, not the %.1f asked for: loudnorm could not reach it within the true-peak and loudness-range limits"
@@ -132,9 +132,10 @@ def main(argv=None):
         print("FAIL " + "; ".join(problems) if problems else "PASS %.1f LUFS, %.1f dBTP" % (m["lufs"], m["true_peak_db"]))
         return 1 if problems else 0
     # ffmpeg only notices this when both names are spelled the same; otherwise it empties the source before reading it
+    out = mqa.on_disk(a.output)
     for src in [a.input] if a.cmd == "normalize" else [a.voice, a.music]:
         mqa.need_file(src)
-        if os.path.exists(src) and os.path.exists(a.output) and os.path.samefile(src, a.output):
+        if os.path.exists(mqa.on_disk(src)) and os.path.exists(out) and os.path.samefile(mqa.on_disk(src), out):
             mqa.die("error: the output %s is the same file as the input %s: choose another output" % (a.output, src))
     if a.cmd == "normalize":
         normalize(a.input, a.output, a.lufs, a.true_peak, a.lra)

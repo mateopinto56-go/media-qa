@@ -40,9 +40,14 @@ def run(cmd, **kw):
     return subprocess.run(cmd, capture_output=True, encoding="utf-8", errors="replace", **kw)
 
 
+def on_disk(path):
+    """The name for Python of a path for ffmpeg, which also takes file:NAME."""
+    return path[5:] if path.startswith("file:") else path
+
+
 def read_once(path):
     """True for a pipe or standard input: what one program reads from it is gone for the next one."""
-    path = path[5:] if path.startswith("file:") else path
+    path = on_disk(path)
     return (path == "-" or path.startswith(("pipe:", "fd:")) or os.path.realpath(path).startswith("/dev/fd/")
             or os.path.exists(path) and not os.path.isfile(path) and not os.path.isdir(path))
 

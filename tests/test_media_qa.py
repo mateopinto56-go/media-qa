@@ -537,6 +537,17 @@ class AudioCli(unittest.TestCase):
                     self.assertEqual(src.read_bytes(), self.quiet.read_bytes(), "the source was overwritten")
                     self.assertEqual(r.returncode, 2, r.stdout); self.assertIn("same file", r.stderr)
 
+    def test_output_that_is_an_input_with_file_in_front_is_refused(self):
+        here = Path(tempfile.mkdtemp(dir=TMP))
+        for args in (("normalize", "own.wav", "file:own.wav"), ("normalize", "file:own.wav", "own.wav"),
+                     ("normalize", "file:own.wav", "file:./own.wav"), ("mix", "own.wav", self.loud, "file:own.wav"),
+                     ("mix", self.loud, "own.wav", "file:own.wav"), ("mix", self.loud, "file:own.wav", "own.wav")):
+            (here / "own.wav").write_bytes(self.quiet.read_bytes())
+            r = tool("audio-loudness", *args, cwd=here)
+            with self.subTest(args=args):
+                self.assertEqual((here / "own.wav").read_bytes(), self.quiet.read_bytes(), "the source was overwritten")
+                self.assertEqual(r.returncode, 2, r.stdout); self.assertIn("same file", r.stderr)
+
     def test_normalize_keeps_sample_rate(self):
         out = TMP / "rate.wav"
         self.assertEqual(tool("audio-loudness", "normalize", self.quiet, out).returncode, 0)
