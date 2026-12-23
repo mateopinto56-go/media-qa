@@ -476,17 +476,18 @@ class AudioCli(unittest.TestCase):
     @unittest.skipUnless(os.path.exists("/dev/stdin"), "no /dev/stdin")
     def test_output_that_is_the_standard_input_is_refused(self):
         here, places = self.own_folder()
-        for args in places("-"):
-            with open(here / "own.wav", "rb") as source:
-                self.assert_refused(here, args + ("own.wav",), "same file", stdin=source)
+        for name in ("-", "/dev/stdin", "/dev/fd/0"):
+            for args in places(name):
+                with open(here / "own.wav", "rb") as source:
+                    self.assert_refused(here, args + ("own.wav",), "same file", stdin=source)
 
     def test_nothing_is_written_if_the_name_does_not_say_which_file_it_is(self):
         here, places = self.own_folder()
         for src in ("async:own.wav", "async:file:own.wav", "async:/%s/own.wav" % here, "cache:own.wav", "concat:own.wav|other.wav",
-                    "subfile,,start,0,end,0,,:own.wav", "file,blocksize,512:own.wav"):
+                    "subfile,,start,0,end,0,,:own.wav", "file,blocksize,512:own.wav", "file,,blocksize,512,,:own.wav"):
             for args in places(src):
                 self.assert_refused(here, args + ("own.wav",), "cannot tell")
-        for out in ("crypto:own.wav", "md5:own.wav", "tee:own.wav", "file,blocksize,512:own.wav"):
+        for out in ("crypto:own.wav", "md5:own.wav", "tee:own.wav", "file,blocksize,512:own.wav", "file,,blocksize,512,,:own.wav"):
             for args in places("own.wav"):
                 self.assert_refused(here, args + (out,), "cannot tell")
 
@@ -496,6 +497,30 @@ class AudioCli(unittest.TestCase):
             r = tool("audio-loudness", "normalize", src, out, cwd=here)
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertLess(abs(self.lufs(here / out.replace("file:", "")) + 14), 1.0)
+
+    @unittest.skipUnless(os.name == "posix", "Windows does not allow these names")
+    def test_plain_names_with_a_comma_and_a_colon_are_not_prefixes(self):
+        here, places = self.own_folder()
+        for name in ("2026-12-22,10:30.wav", "take,12:30.wav", "Hello, a: b.wav"):
+            for args in places("own.wav"):  # as a new output
+                r = tool("audio-loudness", *args, name, cwd=here)
+                with self.subTest(args=args, out=name):
+                    self.assertEqual(r.returncode, 0, r.stderr)
+                    self.assertTrue((here / name).exists())
+            (here / name).write_bytes(self.quiet.read_bytes())
+            for args in places(name):  # as an input, over a file that is not one
+                (here / "old.wav").write_bytes(b"old")
+                r = tool("audio-loudness", *args, "old.wav", cwd=here)
+                with self.subTest(args=args):
+                    self.assertEqual(r.returncode, 0, r.stderr)
+                    self.assertGreater((here / "old.wav").stat().st_size, 1000)
+                self.assert_refused_over_itself(here, args, name)
+
+    def assert_refused_over_itself(self, here, args, name):
+        r = tool("audio-loudness", *args, name, cwd=here)
+        with self.subTest(args=args, out=name):
+            self.assertEqual(r.returncode, 2, r.stdout); self.assertIn("same file", r.stderr)
+            self.assertEqual((here / name).read_bytes(), self.quiet.read_bytes())
 
     def test_normalize_keeps_sample_rate(self):
         out = TMP / "rate.wav"
