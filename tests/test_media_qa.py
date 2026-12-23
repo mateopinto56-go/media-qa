@@ -666,6 +666,18 @@ class AudioCli(unittest.TestCase):
                 self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
                 self.assertIn("decoded only", r.stderr); self.assertEqual(r.stdout, "")
 
+    def test_check_of_a_truncated_matroska_that_only_declares_its_whole_length(self):
+        whole, half = TMP / "no-tag.mka", TMP / "half-no-tag.mka"
+        ff("-f", "lavfi", "-i", "sine=d=6", "-c:a", "aac", whole)
+        data = whole.read_bytes()
+        self.assertEqual(data.count(b"DURATION"), 1)
+        data = data.replace(b"DURATION", b"SOMETHIN")
+        whole.write_bytes(data); half.write_bytes(data[:len(data) // 2])
+        self.assertIsNone(mqa.tag_end(mqa.probe(str(whole))["streams"][0]))
+        for path, code in ((whole, 0), (half, 2)):
+            r = tool("audio-loudness", "check", path, "--tolerance", "60")
+            self.assertEqual(r.returncode, code, path.name + r.stdout + r.stderr)
+
     def test_check_accepts_whole_files_whatever_they_declare(self):
         whole = {name: TMP / name for name in ("gap.mka", "last-gap.mka", "short.m4a", "short.mka", "short.aiff", "longer.mp4", "late.mp4", "two.m4a", "source.flac", "copied.flac")}
         ff("-f", "lavfi", "-i", "sine=d=6", "-af", "asetpts='PTS+gt(T,2)*5/TB'", "-c:a", "aac", whole["gap.mka"])

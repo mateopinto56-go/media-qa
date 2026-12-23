@@ -144,7 +144,7 @@ def audio_end(info):
     if not {"mov", "matroska", "flac", "aiff"} & set(info.get("format", {}).get("format_name", "").split(",")):
         return 0
     zero = float(info["format"].get("start_time") or 0)
-    ends = [float(s.get("start_time") or 0) + float(s["duration"]) if s.get("duration") else tag_end(s) or 0
+    ends = [float(s.get("start_time") or 0) + float(s["duration"]) if s.get("duration") else tag_end(s) or (duration(info) if len(info["streams"]) == 1 else 0)
             for s in info.get("streams", []) if s.get("codec_type") == "audio"]
     return min(ends, default=0) - zero
 
