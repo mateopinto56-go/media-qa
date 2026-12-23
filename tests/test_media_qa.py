@@ -1,4 +1,4 @@
-import argparse, importlib.machinery, importlib.util, io, json, math, os, re, shutil, struct, subprocess, sys, tempfile, types, unittest
+import argparse, importlib.machinery, importlib.util, io, json, math, os, re, shutil, struct, signal, subprocess, sys, tempfile, time, types, unittest
 from pathlib import Path
 from unittest import mock
 
@@ -238,6 +238,12 @@ class Docs(unittest.TestCase):
         for name, text in self.read("README.md", "README.es.md", "lib/flash.py"):
             self.assertRegex(text, r"about a sixth|un sexto", name)
 
+    def test_limits_of_the_loudness_check_are_documented(self):
+        for name, text in self.read("README.md", "README.es.md", "bin/audio-loudness"):
+            self.assertRegex(text, r"needs free temporary space for a copy|necesita espacio temporal libre para una copia", name)
+        for name, text in self.read("README.md", "README.es.md"):
+            self.assertRegex(text, r"a cut WAV, CAF, MP3|un WAV, CAF, MP3[^.]* cortado", name)
+
     def test_minimum_python_is_the_same_everywhere(self):
         found = {re.search(r"Python (3\.\d+)", text).group(1) for _, text in self.read("README.md", "README.es.md", "CONTRIBUTING.md")}
         self.assertEqual(found, {"3.8"})
@@ -466,7 +472,7 @@ class AudioCli(unittest.TestCase):
            "-filter_complex", "[0:v][1:v]concat=n=2:v=1[v]", "-map", "[v]", "-map", "2:a", "-c:v", "mpeg2video", "-q:v", "2", "-shortest", clip)
         self.assertEqual(tool("video-a11y-check", clip, "--skip-captions").returncode, 1)
         for args in (("--skip-captions",), ("--skip-flash",)):
-            for name in ("-", "/dev/stdin"):
+            for name in ("-", "/dev/stdin", "file:/dev/stdin", "cache:pipe:0", "async:cache:pipe:0", "async:file:/dev/stdin", "concat:/dev/stdin|other.ts"):
                 r = self.piped("video-a11y-check", name, *args, source=clip)
                 self.assertEqual(r.returncode, 2, "%s %s: %s%s" % (name, args, r.stdout, r.stderr))
                 self.assertIn("save it to a file", r.stderr)
@@ -639,6 +645,38 @@ class AudioCli(unittest.TestCase):
         out = TMP / "mixrate.wav"
         self.assertEqual(tool("audio-loudness", "mix", self.loud, self.quiet, out).returncode, 0)
         self.assertEqual(self.rate(out), 48000)
+
+    def check_cut(self, path):
+        return tool("audio-loudness", "check", path, "--lufs", "-23", "--tolerance", "3")
+
+    def test_check_of_a_truncated_file_is_not_a_pass(self):
+        # quiet for 5 s, then too loud for 1 s: the half that is left would pass
+        sound = ("-f", "lavfi", "-i", "aevalsrc='if(lt(t,5),0.1,0.9)*sin(2*PI*440*t)':s=48000:d=6")
+        picture = ("-f", "lavfi", "-i", "testsrc=s=64x64:r=10:d=11")
+        for name, args in (("cut.m4a", (*sound, "-c:a", "aac", "-movflags", "+faststart")), ("cut.mka", (*sound, "-c:a", "aac")),
+                           ("cut.flac", sound), ("cut.aiff", sound),
+                           ("late.mkv", (*picture, "-itsoffset", "5", *sound, "-c:v", "mpeg4", "-q:v", "9", "-c:a", "pcm_s16le"))):
+            with self.subTest(name=name):
+                whole, half = TMP / name, TMP / ("half-" + name)
+                ff(*args, whole)
+                data = whole.read_bytes()
+                half.write_bytes(data[:len(data) * (7 if name == "late.mkv" else 5) // 10])
+                self.assertEqual(self.check_cut(whole).returncode, 1)
+                r = self.check_cut(half)
+                self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+                self.assertIn("decoded only", r.stderr); self.assertEqual(r.stdout, "")
+
+    def test_check_accepts_whole_files_whatever_they_declare(self):
+        whole = {name: TMP / name for name in ("gap.mka", "longer.mp4", "late.mp4", "two.m4a", "source.flac", "copied.flac")}
+        ff("-f", "lavfi", "-i", "sine=d=6", "-af", "asetpts='PTS+gt(T,2)*5/TB'", "-c:a", "aac", whole["gap.mka"])
+        ff("-f", "lavfi", "-i", "color=c=gray:s=64x64:r=10:d=9", "-i", self.loud, "-c:v", "mpeg4", "-c:a", "aac", whole["longer.mp4"])
+        ff("-f", "lavfi", "-i", "color=c=gray:s=64x64:r=10:d=9", "-itsoffset", "4", "-i", self.loud, "-c:v", "mpeg4", "-c:a", "aac", whole["late.mp4"])
+        ff("-f", "lavfi", "-i", "sine=d=8", "-f", "lavfi", "-i", "sine=d=2", "-map", "0", "-map", "1", "-c:a", "aac", whole["two.m4a"])
+        ff("-f", "lavfi", "-i", "sine=d=10", whole["source.flac"])
+        ff("-i", whole["source.flac"], "-t", "4", "-c", "copy", whole["copied.flac"])  # its header still says 10 s
+        for name, path in whole.items():
+            r = tool("audio-loudness", "check", path, "--tolerance", "30")
+            self.assertEqual(r.returncode, 0, name + r.stdout + r.stderr)
 
     def test_measure_json_is_strict_for_a_silent_file(self):
         r = tool("audio-loudness", "measure", self.silent, "--json")
@@ -904,6 +942,75 @@ class FlashSampling(unittest.TestCase):
         video = TMP / "still-end.mp4"
         ff("-f", "lavfi", "-i", "color=c=gray:s=64x64:r=10:d=6", "-vf", "select='lt(t,1)+eq(n,50)'", "-c:v", "mpeg4", *PASSTHROUGH, video)
         self.check(video, 0)
+
+
+@unittest.skipUnless(HAVE_FFMPEG and os.name == "posix", "ffmpeg not installed or no sh")
+class PreviousOutput(unittest.TestCase):
+    """If the output cannot be written, the file that was there is still there."""
+    def setUp(self):
+        self.here = Path(tempfile.mkdtemp(dir=TMP))
+        self.temp = self.here / "temp"
+        self.temp.mkdir()
+        ff("-f", "lavfi", "-i", "sine=d=2", self.here / "voice.wav")
+        self.out = self.here / "out.wav"
+        self.out.write_bytes(b"previous")
+
+    def env(self, then):
+        """An ffmpeg that measures, but empties the output and then does what it is told, as the real one when it fails."""
+        d = Path(tempfile.mkdtemp(dir=self.here))
+        (d / "ffmpeg").write_text('#!/bin/sh\nfor last; do :; done\n[ "$last" = - ] && exec %s "$@"\n%s\n' % (shutil.which("ffmpeg"), then))
+        (d / "ffmpeg").chmod(0o755)
+        return dict(os.environ, PATH=str(d) + os.pathsep + os.environ["PATH"], TMPDIR=str(self.temp))
+
+    def test_a_failure_keeps_it(self):
+        for args in (("normalize", "voice.wav"), ("mix", "voice.wav", "voice.wav")):
+            for out in ("out.wav", "file:out.wav"):
+                with self.subTest(args=args, out=out):
+                    self.out.write_bytes(b"previous")
+                    r = tool("audio-loudness", *args, out, cwd=self.here, env=self.env(': > "${last#file:}"; exit 1'))
+                    self.assertEqual(r.returncode, 2, r.stdout + r.stderr); self.assertIn("ffmpeg failed", r.stderr)
+                    self.assertEqual(self.out.read_bytes(), b"previous")
+
+    def test_a_failure_before_ffmpeg_opens_it_does_not_touch_it(self):
+        os.utime(self.out, (1, 1))
+        self.assertEqual(tool("audio-loudness", "normalize", "voice.wav", "out.wav", cwd=self.here, env=self.env("exit 1")).returncode, 2)
+        self.assertEqual(self.out.stat().st_mtime, 1)
+
+    def stopped(self, *signals, **kw):
+        with subprocess.Popen([sys.executable, str(ROOT / "bin" / "audio-loudness"), "normalize", "voice.wav", "out.wav"], cwd=self.here,
+                              env=self.env(': > "$last"; exec sleep 20'), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **kw) as p:
+            end = time.time() + 15
+            while self.out.stat().st_size and time.time() < end:
+                time.sleep(0.05)
+            self.assertEqual(self.out.stat().st_size, 0)
+            for s in signals:
+                p.send_signal(s)
+                time.sleep(0.3)
+        return p.returncode
+
+    def test_a_signal_keeps_it(self):
+        for name in ("SIGTERM", "SIGHUP"):
+            with self.subTest(name=name):
+                self.out.write_bytes(b"previous")
+                self.assertEqual(self.stopped(getattr(signal, name)), 128 + getattr(signal, name))
+                self.assertEqual(self.out.read_bytes(), b"previous")
+                self.assertEqual(list(self.temp.iterdir()), [])
+
+    def test_nohup_is_respected(self):
+        code = self.stopped(signal.SIGHUP, signal.SIGTERM, preexec_fn=lambda: signal.signal(signal.SIGHUP, signal.SIG_IGN))
+        self.assertEqual(code, 128 + signal.SIGTERM)
+
+    def test_no_room_for_the_copy_writes_nothing(self):
+        loader = importlib.machinery.SourceFileLoader("audio_loudness", str(ROOT / "bin" / "audio-loudness"))
+        cli = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+        loader.exec_module(cli)
+        err = io.StringIO()
+        with mock.patch.object(shutil, "copyfile", side_effect=OSError(28, "No space left on device")), mock.patch.object(sys, "stderr", err):
+            with self.assertRaises(SystemExit) as e:
+                cli.main(["normalize", str(self.here / "voice.wav"), str(self.out)])
+        self.assertEqual(e.exception.code, 2)
+        self.assertIn("free some space or choose another output", err.getvalue())
+        self.assertEqual(self.out.read_bytes(), b"previous")
 
 
 @unittest.skipUnless(HAVE_FFMPEG and os.name == "posix", "ffmpeg not installed or no sh")
