@@ -11,6 +11,8 @@ Two dependency-free command-line quality checks for video and audio, built on `f
 
 > **Known problem (22 December 2026):** `video-a11y-check` can pass a video that has dangerous flashes. It happens when it samples fewer pictures per second than the video has (50 and 60 fps videos at the default rate, or a low `--fps`), and when the flashing goes above and below the brightness of the first picture without moving far from it. Do not rely on a `PASS 2.3.1` until this notice is gone, and then check your videos again.
 
+> **Known problem, you can lose a recording (22 December 2026):** `audio-loudness normalize` and `mix` overwrite a source file when the output is that same file written another way, and still exit with 0. A long recording can be cut to a few seconds. In v0.1.0 this happens with `./voice.wav`, the full path, a link to the file, other capital letters on macOS, or a `file:` prefix. `main` refuses all of those except `file:`, as in `normalize voice.wav file:voice.wav`. In `mix` it can happen to the voice and to the music. Until this is fixed, always write to a new file name in another folder.
+
 ## Install
 
 ```sh

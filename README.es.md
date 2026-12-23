@@ -11,6 +11,8 @@ Dos comprobaciones de calidad de vídeo y audio por línea de comandos, sin depe
 
 > **Problema conocido (22 de diciembre de 2026):** `video-a11y-check` puede aprobar un vídeo con destellos peligrosos. Pasa cuando mira menos cuadros por segundo de los que tiene el vídeo (vídeos de 50 y 60 fps con el valor de fábrica, o un `--fps` bajo) y cuando el parpadeo sube y baja alrededor del brillo del primer cuadro sin alejarse mucho de él. No te fíes de un `PASS 2.3.1` hasta que este aviso desaparezca y, entonces, vuelve a comprobar tus vídeos.
 
+> **Problema conocido, puedes perder una grabación (22 de diciembre de 2026):** `audio-loudness normalize` y `mix` escriben encima de un archivo de origen si la salida es ese mismo archivo escrito de otra manera, y aun así salen con 0. Una grabación larga puede quedar cortada a unos segundos. En la v0.1.0 pasa con `./voz.wav`, la ruta completa, un enlace al archivo, otras mayúsculas en macOS o el prefijo `file:`. `main` rechaza todos esos casos menos `file:`, como en `normalize voz.wav file:voz.wav`. En `mix` puede pasarle a la voz y a la música. Hasta que esté arreglado, escribe siempre en un archivo con nombre nuevo y en otra carpeta.
+
 ## Instalación
 
 ```sh
