@@ -73,7 +73,7 @@ def local_file(path):
 
 def probe(path):
     need("ffprobe")
-    r = run(["ffprobe", "-v", "error", "-show_format", "-show_streams", "-of", "json", path])
+    r = run(["ffprobe", "-v", "error", "-show_format", "-show_streams", "-of", "json", "-i", path])
     if r.returncode != 0:
         die("error: cannot read %s: %s" % (path, r.stderr.strip()[:200]))
     return json.loads(r.stdout)

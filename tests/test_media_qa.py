@@ -678,6 +678,14 @@ class AudioCli(unittest.TestCase):
             r = tool("audio-loudness", "check", path, "--tolerance", "30")
             self.assertEqual(r.returncode, 0, name + r.stdout + r.stderr)
 
+    def test_a_name_that_starts_with_a_dash_is_a_file(self):
+        here = Path(tempfile.mkdtemp(dir=TMP))
+        (here / "-odd.wav").write_bytes(self.quiet.read_bytes())
+        for args in (("measure", "--", "-odd.wav"), ("check", "--tolerance", "60", "--", "-odd.wav"), ("normalize", "--", "-odd.wav", "out.wav")):
+            r = tool("audio-loudness", *args, cwd=here)
+            with self.subTest(args=args):
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
     def test_measure_json_is_strict_for_a_silent_file(self):
         r = tool("audio-loudness", "measure", self.silent, "--json")
         self.assertEqual(r.returncode, 0, r.stderr)
