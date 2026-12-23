@@ -590,7 +590,7 @@ class AudioCli(unittest.TestCase):
         self.assertEqual((here / "by-stdin.wav").read_bytes(), (here / "by-name.wav").read_bytes())
 
     def test_network_addresses_are_not_local_files(self):
-        for scheme in ("http", "https", "rtmp", "rtmps", "udp", "icecast", "srtp", "sctp", "rist", "gopher", "gophers"):
+        for scheme in ("http", "https", "rtmp", "rtmps", "udp", "icecast", "srtp", "sctp", "rist", "gopher", "gophers", "udplite", "dtls", "amqp"):
             with self.subTest(scheme=scheme):
                 self.assertEqual(mqa.local_file(scheme + "://127.0.0.1:9/x.mp3"), "")
 
@@ -1156,6 +1156,13 @@ class FailingFfmpeg(unittest.TestCase):
                 r = tool("video-a11y-check", here / "talk.mkv", "--skip-flash")
                 with self.subTest(ext=ext, kind=kind):
                     self.assert_error(r, "cannot read %s" % captions)
+
+    def test_captions_next_to_a_video_given_as_file(self):
+        here = Path(tempfile.mkdtemp(dir=TMP))
+        shutil.copy(self.video, here / "talk.mkv")
+        (here / "talk.srt").write_text("1\n00:00:00,000 --> 00:00:01,000\nhi\n")
+        r = tool("video-a11y-check", "file:talk.mkv", "--skip-flash", "--speech", "0:1", cwd=here)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
     def test_embedded_subtitles_in_latin1_are_read(self):
         env = self.fake("printf '1\\n00:00:00,000 --> 00:00:01,000\\nse\\361or\\n'\n")

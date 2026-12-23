@@ -26,7 +26,7 @@ TICKS = 30  # per second, only to measure how much of the video was decoded
 
 
 def find_captions(video, explicit, info):
-    base = os.path.splitext(video)[0]
+    base = os.path.splitext(mqa.on_disk(video))[0]
     for name in [explicit] if explicit else [base + ".srt", base + ".vtt"]:
         if explicit or os.path.exists(name):
             try:

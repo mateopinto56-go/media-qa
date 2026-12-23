@@ -66,7 +66,7 @@ def local_file(path):
     ffmpeg takes PREFIX:NAME, and options after "file," and "subfile,"; several prefixes (async, cache, concat, crypto, subfile...) end in a local file."""
     if path.startswith("file:"):
         return path[5:]
-    if re.match(r"-\Z|pipe:|fd:|(https?|ftp|sftp|smb|icecast|rtmp\w*|rtsp|s?rtp|srt|sctp|rist|gophers?|tcp|tls|udp)://", path):
+    if re.match(r"-\Z|pipe:|fd:|(https?|ftp|sftp|smb|icecast|rtmp\w*|rtsp|s?rtp|srt|sctp|rist|gophers?|amqp|tcp|tls|dtls|udp|udplite)://", path):
         return ""
     return None if re.match(r"[A-Za-z0-9+.-]{2,}:|file,|subfile,.*:", path, re.S) else path  # one letter is a Windows drive
 
