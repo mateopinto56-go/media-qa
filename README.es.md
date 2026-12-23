@@ -37,7 +37,7 @@ audio-loudness mix voice.wav music.wav final.wav --music-db -10 --lufs -14
 
 Sin `--captions`, `video-a11y-check` usa `talk.srt` o `talk.vtt` junto al vídeo, o una pista de subtítulos incrustada. `--skip-captions` revisa solo los destellos.
 
-Los nombres de vídeo, audio y subtítulos (`talk.mp4`, `subs.vtt`, `raw.wav`, `voice.wav`, ...) representan tus propios archivos; el repositorio no trae medios. En `normalize` y `mix` el último nombre es la salida. La salida tiene que ser una ruta normal o `file:`; los demás prefijos de `ffmpeg` se rechazan. Si la entrada es una lista que nombra otros archivos, como `.ffconcat` o `.m3u8`, la herramienta no mira dentro: no escribas la salida sobre un archivo que la lista nombre. Una comprobación superada puede imprimir solo `PASS` y el número del criterio (por ejemplo `PASS 1.2.2`).
+Los nombres de vídeo, audio y subtítulos (`talk.mp4`, `subs.vtt`, `raw.wav`, `voice.wav`, ...) representan tus propios archivos; el repositorio no trae medios. En `normalize` y `mix` el último nombre es la salida. La salida tiene que ser una ruta normal o `file:`. Los prefijos de `ffmpeg` que pueden acabar en un archivo local, como `tee:` o `md5:`, se rechazan; las direcciones de red, como `icecast://`, se siguen admitiendo. Si la entrada es una lista que nombra otros archivos, como `.ffconcat` o `.m3u8`, la herramienta no mira dentro: no escribas la salida sobre un archivo que la lista nombre. Una comprobación superada puede imprimir solo `PASS` y el número del criterio (por ejemplo `PASS 1.2.2`).
 
 Códigos de salida: `0` pasa, `1` falla, `2` error. `examples/talk.example.srt` es un archivo de subtítulos de muestra; pásalo con `--captions`.
 
