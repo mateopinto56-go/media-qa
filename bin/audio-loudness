@@ -134,10 +134,10 @@ def normalize(src, dst, lufs, tp, lra):
 def mix(voice, music, dst, music_db, lufs, tp, full_music):
     # when one input of the compressor ends, it drops what it holds of the other, and how much that is changes from run to run:
     # give it two inputs that never end, and let the voice set the length; with full_music, the voice plus the music at volume 0
-    voice = "asplit=2[k][v];[1:a]anull[m]" if not full_music else (
+    split = "asplit=2[k][v];[1:a]anull[m]" if not full_music else (
         "asplit=2[k][v0];[1:a]asplit=2[m][z0];[z0]volume=0[z];[z][v0]amix=inputs=2:normalize=0:duration=longest[v]")
     graph = ("[0:a]%s;[m]volume=%sdB,apad[m1];[k]apad[k1];[m1][k1]sidechaincompress=threshold=0.04:ratio=8:attack=20:release=500[d];"
-             "[d][v]amix=inputs=2:normalize=0:duration=shortest" % (voice, music_db))
+             "[d][v]amix=inputs=2:normalize=0:duration=shortest" % (split, music_db))
     m = measure(voice, filter_complex=graph, extra_inputs=("-i", music))
     full = graph + "," + loudnorm_filter(m, lufs, tp, 11)
     write(["-i", voice, "-i", music, "-filter_complex", full], sample_rate(voice), dst, lufs)
