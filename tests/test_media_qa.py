@@ -472,7 +472,7 @@ class AudioCli(unittest.TestCase):
            "-filter_complex", "[0:v][1:v]concat=n=2:v=1[v]", "-map", "[v]", "-map", "2:a", "-c:v", "mpeg2video", "-q:v", "2", "-shortest", clip)
         self.assertEqual(tool("video-a11y-check", clip, "--skip-captions").returncode, 1)
         for args in (("--skip-captions",), ("--skip-flash",)):
-            for name in ("-", "/dev/stdin", "file:/dev/stdin", "cache:pipe:0", "async:cache:pipe:0", "async:file:/dev/stdin", "concat:/dev/stdin|other.ts"):
+            for name in ("-", "/dev/stdin", "file:/dev/stdin", "cache:pipe:0", "async:cache:pipe:0", "async:file:/dev/stdin", "concat:/dev/stdin|%s" % clip):
                 r = self.piped("video-a11y-check", name, *args, source=clip)
                 self.assertEqual(r.returncode, 2, "%s %s: %s%s" % (name, args, r.stdout, r.stderr))
                 self.assertIn("save it to a file", r.stderr)

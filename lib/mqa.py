@@ -47,7 +47,9 @@ def on_disk(path):
 
 def read_once(path):
     """True for a pipe: what one program reads from it is gone for the next one. /dev/stdin is a file with < voice.wav."""
-    path = on_disk(path)
+    prefix = re.match(r"(file|async|cache|concat|crypto):(.*)", path, re.S)
+    if prefix:
+        return any(map(read_once, prefix.group(2).split("|") if prefix.group(1) == "concat" else [prefix.group(2)]))
     return (path == "-" or path.startswith(("pipe:", "fd:"))
             or os.path.exists(path) and not os.path.isfile(path) and not os.path.isdir(path))
 
@@ -124,6 +126,17 @@ def audio_span(info):
             starts.append(float(s.get("start_time") or 0))
             ends.append(starts[-1] + float(s["duration"]) if s.get("duration") else tag_end(s))
     return max(0.0, min(starts, default=0.0) - zero), None if None in ends or not ends else max(ends) - zero
+
+
+def audio_end(info):
+    """Where the sound ends in the time of the file, as declared (of the first to end, if there are several), or 0 if it does not say."""
+    # the others estimate it, or ffprobe already takes the cut into account, as in WAV
+    if not {"mov", "matroska", "flac", "aiff"} & set(info.get("format", {}).get("format_name", "").split(",")):
+        return 0
+    zero = float(info["format"].get("start_time") or 0)
+    ends = [float(s.get("start_time") or 0) + float(s["duration"]) if s.get("duration") else tag_end(s) or 0
+            for s in info.get("streams", []) if s.get("codec_type") == "audio"]
+    return min(ends, default=0) - zero
 
 
 def video_duration(info):
