@@ -19,6 +19,17 @@ def run(cmd, **kw):
     return subprocess.run(cmd, capture_output=True, text=True, **kw)
 
 
+def local_file(path):
+    """The local file that ffmpeg opens for this name: "" if it is none, and None if the name does not say it plainly.
+
+    ffmpeg takes PREFIX:NAME and PREFIX,OPTIONS:NAME, and several prefixes (async, cache, concat, crypto, subfile...) end in a local file."""
+    if path.startswith("file:"):
+        return path[5:]
+    if re.match(r"-$|pipe:|fd:|(https?|ftp|sftp|smb|icecast|rtmp\w*|rtsp|rtp|srt|tcp|tls|udp)://", path):
+        return ""
+    return None if re.match(r"[A-Za-z0-9+.-]{2,}(:|,.*:)", path) else path  # one letter is a Windows drive
+
+
 def probe(path):
     need("ffprobe")
     r = run(["ffprobe", "-v", "error", "-show_format", "-show_streams", "-of", "json", path])
