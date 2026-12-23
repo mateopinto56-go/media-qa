@@ -46,9 +46,9 @@ def on_disk(path):
 
 
 def read_once(path):
-    """True for a pipe or standard input: what one program reads from it is gone for the next one."""
+    """True for a pipe: what one program reads from it is gone for the next one. /dev/stdin is a file with < voice.wav."""
     path = on_disk(path)
-    return (path == "-" or path.startswith(("pipe:", "fd:")) or os.path.realpath(path).startswith("/dev/fd/")
+    return (path == "-" or path.startswith(("pipe:", "fd:"))
             or os.path.exists(path) and not os.path.isfile(path) and not os.path.isdir(path))
 
 
@@ -64,7 +64,7 @@ def local_file(path):
     ffmpeg takes PREFIX:NAME, and options after "file," and "subfile,"; several prefixes (async, cache, concat, crypto, subfile...) end in a local file."""
     if path.startswith("file:"):
         return path[5:]
-    if re.match(r"-\Z|pipe:|fd:|(https?|ftp|sftp|smb|icecast|rtmp\w*|rtsp|rtp|srt|tcp|tls|udp)://", path):
+    if re.match(r"-\Z|pipe:|fd:|(https?|ftp|sftp|smb|icecast|rtmp\w*|rtsp|s?rtp|srt|sctp|rist|gophers?|tcp|tls|udp)://", path):
         return ""
     return None if re.match(r"[A-Za-z0-9+.-]{2,}:|file,|subfile,.*:", path, re.S) else path  # one letter is a Windows drive
 

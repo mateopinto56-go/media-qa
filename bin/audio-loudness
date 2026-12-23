@@ -121,13 +121,11 @@ def main(argv=None):
         # all, yet its true peak is still a real number, so the peak is checked
         # on its own rather than only when loudness could be measured.
         if not math.isfinite(m["lufs"]):
-            problems.append(SILENT)
+            if a.tolerance < math.inf:
+                problems.append(SILENT)
         elif abs(m["lufs"] - a.lufs) > a.tolerance:
             problems.append("loudness %.1f LUFS is outside %.1f +/- %.1f" % (m["lufs"], a.lufs, a.tolerance))
-        if not math.isfinite(m["true_peak_db"]):
-            if SILENT not in problems:
-                problems.append(SILENT)
-        elif m["true_peak_db"] > a.max_true_peak:
+        if not m["true_peak_db"] <= a.max_true_peak:  # and not >, which nan would pass
             problems.append("true peak %.1f dBTP is above %.1f" % (m["true_peak_db"], a.max_true_peak))
         print("FAIL " + "; ".join(problems) if problems else "PASS %.1f LUFS, %.1f dBTP" % (m["lufs"], m["true_peak_db"]))
         return 1 if problems else 0
@@ -141,7 +139,7 @@ def main(argv=None):
             mqa.die("error: the output %s exists, and cannot tell if the input %s reads it: choose another output" % (a.output, src))
         name = name or "/dev/stdin"  # mix voice.wav - out.wav < out.wav
         # on macOS, the path of the standard input gives another device number than the file it comes from
-        if os.path.exists(name) and os.path.samestat(os.fstat(0) if os.path.realpath(name) == "/dev/fd/0" else os.stat(name), os.stat(out)):
+        if os.path.exists(name) and os.path.samestat(os.fstat(0) if re.fullmatch("/dev/fd/0+", os.path.realpath(name)) else os.stat(name), os.stat(out)):
             mqa.die("error: the output %s is the same file as the input %s: choose another output" % (a.output, src))
     for src in [a.input] if a.cmd == "normalize" else [a.voice, a.music]:
         mqa.need_file(src)
