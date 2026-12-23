@@ -37,7 +37,7 @@ audio-loudness mix voice.wav music.wav final.wav --music-db -10 --lufs -14
 
 Without `--captions`, `video-a11y-check` uses `talk.srt` or `talk.vtt` next to the video, or an embedded subtitle stream. `--skip-captions` checks flashes only.
 
-The media and caption file names (`talk.mp4`, `subs.vtt`, `raw.wav`, `voice.wav`, ...) stand for your own files; the repository ships no media. In `normalize` and `mix` the last file name is the output. A passing check may print only `PASS` and the criterion number (for example `PASS 1.2.2`).
+The media and caption file names (`talk.mp4`, `subs.vtt`, `raw.wav`, `voice.wav`, ...) stand for your own files; the repository ships no media. In `normalize` and `mix` the last file name is the output. The output must be a plain path or `file:`; other `ffmpeg` prefixes are refused. If the input is a list that names other files, such as `.ffconcat` or `.m3u8`, the tool does not look inside it: do not write the output over a file that the list names. A passing check may print only `PASS` and the criterion number (for example `PASS 1.2.2`).
 
 Exit codes: `0` passed, `1` failed, `2` error. `examples/talk.example.srt` is a sample caption file; pass it with `--captions`.
 
