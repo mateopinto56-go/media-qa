@@ -854,6 +854,24 @@ class AudioSpan(unittest.TestCase):
         self.assertTrue(res["passed"], res)
         self.assertAlmostEqual(res["speech_seconds"], 5, delta=0.1)
 
+    def test_sound_or_picture_that_starts_late_in_matroska(self):
+        picture, sound = ("-f", "lavfi", "-i", "color=c=gray:s=64x64:r=10:d=%d"), ("-f", "lavfi", "-i", "sine=d=%d")
+        srt = TMP / "late.srt"
+        srt.write_text("1\n00:00:08,000 --> 00:00:10,000\nWords\n")
+        for name, codecs in (("late-sound.mkv", ("-c:v", "mpeg4", "-c:a", "aac")), ("late-sound.webm", ("-c:v", "libvpx", "-c:a", "libopus"))):
+            video = TMP / name
+            ff(*picture[:3], picture[3] % 14, "-itsoffset", "8", *sound[:3], sound[3] % 2, *codecs, video)
+            with self.subTest(name=name):
+                r = tool("audio-loudness", "check", video, "--tolerance", "60")
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                res = self.captions(video, srt)
+                self.assertTrue(res["passed"], res)
+                self.assertAlmostEqual(res["speech_seconds"], 2, delta=0.1)
+        video = TMP / "late-picture.mkv"
+        ff("-itsoffset", "8", *picture[:3], picture[3] % 4, *sound[:3], sound[3] % 14, "-c:v", "mpeg4", "-c:a", "aac", video)
+        r = tool("video-a11y-check", video, "--skip-captions")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
     def test_speech_without_cues_still_fails(self):
         for name, cues, seconds in (("half.mp4", ("00", "02"), 8), ("over-the-silent-part.mp4", ("01", "10"), 2)):
             res = self.check(name, cues, "-f", "lavfi", "-i", "sine=d=%d" % seconds)

@@ -76,7 +76,17 @@ def probe(path):
     r = run(["ffprobe", "-v", "error", "-show_format", "-show_streams", "-of", "json", "-i", path])
     if r.returncode != 0:
         die("error: cannot read %s: %s" % (path, r.stderr.strip()[:200]))
-    return json.loads(r.stdout)
+    info = json.loads(r.stdout)
+    form = info.get("format", {})
+    for s in info.get("streams", []) if "matroska" in form.get("format_name", "") and not read_once(path) else []:
+        # Matroska declares no start or duration per stream. If one starts late (after about 5 s or 5 MB), ffprobe stops looking
+        # before it and gives it those of the whole file: ask for its first packet.
+        if s.get("codec_type") in ("audio", "video") and (s.pop("duration", None) or not form.get("duration")):
+            first = re.match(r"-?\d+\.\d+", run(["ffprobe", "-v", "error", "-select_streams", str(s["index"]), "-show_entries", "packet=pts_time",
+                                                 "-read_intervals", "%+#1", "-of", "csv=p=0", "-i", path]).stdout)
+            if first:
+                s["start_time"] = first.group()
+    return info
 
 
 def sync_option():
