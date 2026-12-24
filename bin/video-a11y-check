@@ -5,7 +5,7 @@
                          [--grid 32x18] [--skip-captions] [--skip-flash] [--json]
 
   1.2.2 Captions (Prerecorded): captions come from --captions, a sibling NAME.srt / NAME.vtt, or an embedded
-        subtitle stream. Speech is --speech or whatever is not silence (silencedetect, -35 dB). Fails if the first
+        subtitle stream. Speech is --speech or all the sound that is not silence (silencedetect, -35 dB). Fails if the first
         cue starts more than --lead seconds after speech starts, the last cue ends more than --lead seconds before
         speech ends, or the cues cover less than --min-coverage of the speech time.
   2.3.1 Three flashes or below threshold: see lib/flash.py for the exact (approximate) reading.
@@ -26,19 +26,17 @@ TICKS = 30  # per second, only to measure how much of the video was decoded
 
 
 def find_captions(video, explicit, info):
-    if explicit:
-        try:
-            with open(explicit, errors="replace") as fh:
-                return mqa.parse_cues(fh.read()), explicit
-        except OSError as e:
-            mqa.die("error: cannot read %s: %s" % (explicit, e.strerror))
-    base = os.path.splitext(video)[0]
-    for ext in (".srt", ".vtt"):
-        if os.path.exists(base + ext):
-            with open(base + ext, errors="replace") as fh:
-                return mqa.parse_cues(fh.read()), base + ext
+    base = os.path.splitext(mqa.on_disk(video))[0]
+    for name in [explicit] if explicit else [base + ".srt", base + ".vtt"]:
+        if explicit or os.path.exists(name):
+            try:
+                with open(name, errors="replace") as fh:
+                    return mqa.parse_cues(fh.read()), name
+            except OSError as e:
+                mqa.die("error: cannot read %s: %s" % (name, e.strerror))
     if any(s.get("codec_type") == "subtitle" for s in info.get("streams", [])):
-        r = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-i", video, "-map", "0:s:0", "-f", "srt", "-"], capture_output=True, text=True)
+        mqa.need_file(video)
+        r = mqa.run(["ffmpeg", "-nostdin", "-v", "error", "-i", video, "-map", "0:s:0", "-f", "srt", "-"])
         if r.returncode:
             mqa.die("error: ffmpeg failed to read the embedded subtitles: %s" % r.stderr.strip()[-300:])
         return mqa.parse_cues(r.stdout), "embedded stream"
@@ -46,11 +44,10 @@ def find_captions(video, explicit, info):
 
 
 def check_captions(video, info, a):
-    total = mqa.duration(info)
     if a.speech:
         speech = [a.speech]
     elif any(st.get("codec_type") == "audio" for st in info.get("streams", [])):
-        speech = mqa.speech_ranges(video, total)
+        speech = mqa.speech_ranges(video, info)
     else:
         speech = []
     out = {"criterion": "1.2.2", "speech_seconds": round(sum(e - s for s, e in speech), 2)}
@@ -79,6 +76,7 @@ def check_captions(video, info, a):
 
 
 def check_flashes(video, info, a):
+    mqa.need_file(video)
     gw, gh = a.grid
     n = gw * gh
     second = 1000000  # whole microseconds, so that exactly three flashes per second cannot fail by rounding
@@ -86,13 +84,15 @@ def check_flashes(video, info, a):
     # Every decoded frame is measured: a lower rate can show a flash as a still picture, and no fixed rate fits a variable one.
     # frames.txt gets the time of each frame. ticks.txt gets a steady count up to the end of the last one, for the length.
     log = "settb=AVTB,metadata=add:key=k:value=1,metadata=print:file=%s"
-    graph = "scale=%d:%d:flags=area,format=gray,split[a][b];[b]fps=%d,%s,nullsink;[a]%s" % (gw, gh, TICKS, log % "ticks.txt", log % "frames.txt")
+    graph = "scale=%d:%d:flags=area,format=gray,split[a][b];[b]fps=%d,%s,nullsink;[a]%s"
     # -reinit_filter 0: a change of picture size halfway would start both files again; scale adapts by itself.
-    source = os.path.abspath(video) if os.path.exists(video) else video  # ffmpeg runs in another folder
-    cmd = ["ffmpeg", "-nostdin", "-v", "error", "-reinit_filter", "0", "-i", source, "-an", "-vf", graph, mqa.sync_option(), "passthrough",
-           "-f", "rawvideo", "-pix_fmt", "gray", "-"]
+    # ffmpeg runs in this folder, not in the temporary one: img%03d.png, file:clip.mp4 and concat:a.ts|b.ts are relative to it.
     with tempfile.TemporaryDirectory() as tmp:
-        p = subprocess.Popen(cmd, stdout=subprocess.PIPE, cwd=tmp)
+        ticks, frames = (os.path.join(tmp, f) for f in ("ticks.txt", "frames.txt"))
+        graph %= (gw, gh, TICKS, log % mqa.filter_value(ticks), log % mqa.filter_value(frames))
+        cmd = ["ffmpeg", "-nostdin", "-v", "error", "-reinit_filter", "0", "-i", video, "-an", "-vf", graph, mqa.sync_option(), "passthrough",
+               "-f", "rawvideo", "-pix_fmt", "gray", "-"]
+        p = subprocess.Popen(cmd, stdout=subprocess.PIPE)
         i = 0
         while True:
             buf = p.stdout.read(n)
@@ -102,7 +102,7 @@ def check_flashes(video, info, a):
             i += 1
         if p.wait():
             mqa.die("error: ffmpeg failed while decoding %s" % video)
-        times, ticks = (mqa.printed_times(os.path.join(tmp, f)) for f in ("frames.txt", "ticks.txt"))
+        times, ticks = (mqa.printed_times(f) for f in (frames, ticks))
     if len(times) != i or None in times or times != sorted(times):
         mqa.die("error: cannot check flashes in %s: ffmpeg did not give a usable time for every frame" % video)
     det.retime(times)
@@ -161,22 +161,13 @@ def positive_int(text):
     return v
 
 
-def lead_seconds(value):
-    """--lead is a tolerance in seconds: a negative value is nonsense and would
-    invert the caption timing checks, so reject it as bad input."""
-    seconds = float(value)
-    if seconds < 0:
-        raise argparse.ArgumentTypeError("lead must not be negative")
-    return seconds
-
-
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="video-a11y-check", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("video")
     ap.add_argument("--captions")
     ap.add_argument("--speech", type=speech_range, metavar="START:END", help="speech span in seconds, for example 0:12.5")
     ap.add_argument("--min-coverage", type=fraction, default=0.7)
-    ap.add_argument("--lead", type=lead_seconds, default=1.0)
+    ap.add_argument("--lead", type=mqa.non_negative, default=1.0, help="tolerance in seconds, a number >= 0, or inf for no limit")
     ap.add_argument("--fps", type=positive_int, help="no effect, kept for old scripts: every frame is measured")
     ap.add_argument("--grid", type=grid_size, default="32x18")
     ap.add_argument("--skip-captions", action="store_true")
