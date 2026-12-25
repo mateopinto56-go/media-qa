@@ -2,7 +2,6 @@
 # Runs every test, eight per process and one process per core.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-chmod +x bin/*
 export PYTHONDONTWRITEBYTECODE=1
 python3 - <<'PY' |
 import sys
