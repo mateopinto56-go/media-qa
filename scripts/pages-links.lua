@@ -7,7 +7,8 @@ local function relative(url)
 end
 -- Relative links are copied as written, so they must be written from the top of the repository: any other form stops the build, even one that GitHub would open.
 local function plain(url)
-  if url:match("^[/?]") or url:match("[ \t\r\n\\]") or ("/" .. url:match("^[^?#]*"):gsub("%%2[eE]", ".") .. "/"):find("/../", 1, true) then
+  local path = "/" .. url:match("^[^?#]*"):gsub("%%2[eE]", "."):gsub("%%2[fF]", "/")
+  if url:match("^?") or url:match("[ \t\r\n\\]") or path:find("//", 1, true) or (path .. "/"):find("/../", 1, true) then
     error("README link not written from the top of the repository: " .. url)
   end
   return url
