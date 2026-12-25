@@ -5,7 +5,7 @@ local function scheme(url) return url:match("^%s*([%a][%w+.-]*):") end
 local function relative(url)
   return not (scheme(url) or url:match("^%s*//") or url:match("^#"))
 end
--- Relative links are copied as written, so they must be written from the top of the repository: any other form stops the build, even one that GitHub would open.
+-- Relative links are copied as written, so write them from the top of the repository. The forms checked here stop the build, even one that GitHub would open. Others, such as docs%2Fa.md or ./a.md, are copied without a warning.
 local function plain(url)
   local path = "/" .. url:match("^[^?#]*"):gsub("%%2[eE]", "."):gsub("%%2[fF]", "/")
   if url:match("^?") or url:match("[ \t\r\n\\]") or path:find("//", 1, true) or (path .. "/"):find("/../", 1, true) then
