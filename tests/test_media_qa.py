@@ -1174,6 +1174,23 @@ class FailingFfmpeg(unittest.TestCase):
         body = ("echo '{\"input_i\":\"-14\",\"input_tp\":\"-2\",\"input_lra\":\"1\",\"input_thresh\":\"-24\",\"target_offset\":\"0\"}' >&2\nexit 1\n")
         self.assert_error(tool("audio-loudness", "check", self.video, env=self.fake(body)))
 
+    def test_loudness_options_reach_ffmpeg(self):
+        log = TMP / "asked.txt"
+        body = ("printf '%%s\\n' \"$*\" >> '%s'\n" % log +
+                "echo '{\"input_i\":\"-14\",\"input_tp\":\"-2\",\"input_lra\":\"1\",\"input_thresh\":\"-24\",\"target_offset\":\"0\"}' >&2\n")
+        env, out = self.fake(body), TMP / "asked.wav"
+        for args, wanted in ((("normalize", self.video, out), ("loudnorm=I=-14.0:TP=-1.5:LRA=11.0:",)),
+                             (("normalize", self.video, out, "--lufs", "-16", "--true-peak", "-3", "--lra", "7"), ("loudnorm=I=-16.0:TP=-3.0:LRA=7.0:",)),
+                             (("mix", self.video, self.video, out), ("volume=-10.0dB,", "loudnorm=I=-14.0:TP=-1.5:LRA=11:")),
+                             (("mix", self.video, self.video, out, "--music-db", "-20", "--lufs", "-16", "--true-peak", "-3"), ("volume=-20.0dB,", "loudnorm=I=-16.0:TP=-3.0:LRA=11:"))):
+            log.write_text("")
+            r = tool("audio-loudness", *args, env=env)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            written = [line for line in log.read_text().splitlines() if line.endswith(str(out)) and " -y " in line]
+            self.assertTrue(written, log.read_text())
+            for text in wanted:
+                self.assertIn(text, written[0])
+
     def test_warning_trusts_the_file_and_not_what_loudnorm_says(self):
         # with a high loudness range, loudnorm says -14.0 (output_i) and the file measures less
         body = ("echo '{\"input_i\":\"%s\",\"input_tp\":\"-2\",\"input_lra\":\"17\",\"input_thresh\":\"-24\",\"target_offset\":\"0\",\"output_i\":\"-14.0\"}' >&2\n")
