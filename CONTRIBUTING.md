@@ -8,13 +8,6 @@ Thanks for your interest in improving media-qa. Small, focused changes are the e
 - Bash
 - ffmpeg (`brew install ffmpeg` or `apt-get install ffmpeg`)
 
-## Setup
-
-```bash
-git clone https://github.com/mateopinto56-go/media-qa.git
-cd media-qa
-```
-
 ## Running the tests
 
 ```bash
@@ -32,6 +25,5 @@ Issues labelled [good first issue](https://github.com/mateopinto56-go/media-qa/l
 1. Create a branch from `main`.
 2. Keep each pull request to one change, and add or update a test when behaviour changes.
 3. Write a short description of what changed and why, and link the issue (`Closes #12`).
-4. Make sure the tests pass locally.
 
 Bug reports are welcome too. Please include the command you ran, what you expected and what happened.
