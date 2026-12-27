@@ -14,16 +14,20 @@ TMP = Path(tempfile.mkdtemp())
 def ff(*args):
     r = subprocess.run(["ffmpeg", "-nostdin", "-y", "-v", "error", *map(str, args)], capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
-    return r
 
 
 def tool(name, *args, **kw):
     return subprocess.run([sys.executable, str(ROOT / "bin" / name), *map(str, args)], capture_output=True, text=True, **kw)
 
 
-# ffmpeg 5.1 renamed the option
-PASSTHROUGH = ("-fps_mode" if HAVE_FFMPEG and "-fps_mode" in subprocess.run(["ffmpeg", "-v", "error", "-h", "long"], capture_output=True, text=True).stdout
-               else "-vsync", "passthrough")
+PASSTHROUGH = (mqa.sync_option() if HAVE_FFMPEG else "-vsync", "passthrough")
+
+
+def fake_ffmpeg(script, **env):
+    """An environment where ffmpeg is this script."""
+    d = Path(tempfile.mkdtemp(dir=TMP))
+    (d / "ffmpeg").write_text("#!/bin/sh\n" + script); (d / "ffmpeg").chmod(0o755)
+    return dict(os.environ, PATH=str(d) + os.pathsep + os.environ["PATH"], **env)
 
 
 def reject_json_constant(value):
@@ -275,6 +279,9 @@ class VideoCli(unittest.TestCase):
         cls.speech = TMP / "speech.mp4"
         ff("-f", "lavfi", "-i", "color=c=gray:s=64x64:r=10:d=4", "-f", "lavfi", "-i", "sine=f=440:d=4,volume='if(lt(t,2),1,0)':eval=frame",
            "-pix_fmt", "yuv420p", "-shortest", cls.speech)
+        cls.good, cls.late = TMP / "cues-good.srt", TMP / "cues-late.srt"
+        cls.good.write_text("1\n00:00:00,100 --> 00:00:02,000\nSpoken words\n")
+        cls.late.write_text("1\n00:00:01,500 --> 00:00:01,900\nToo late\n")
 
     def test_flashing_video_fails(self):
         r = tool("video-a11y-check", self.flashing, "--skip-captions")
@@ -291,26 +298,16 @@ class VideoCli(unittest.TestCase):
         self.assertIn("PASS 2.3.1 no flashing detected", r.stdout)
         self.assertNotIn("None", r.stdout)
 
-    def test_caption_result_does_not_claim_a_flash_check(self):
-        srt = TMP / "good2.srt"
-        srt.write_text("1\n00:00:00,100 --> 00:00:02,000\nSpoken words\n")
-        r = tool("video-a11y-check", self.speech, "--captions", srt, "--skip-flash")
-        self.assertNotIn("flashing", r.stdout)
-
     def test_speech_without_captions_fails(self):
         r = tool("video-a11y-check", self.speech, "--skip-flash")
         self.assertEqual(r.returncode, 1); self.assertIn("no captions", r.stdout)
 
     def test_good_captions_pass(self):
-        srt = TMP / "good.srt"
-        srt.write_text("1\n00:00:00,100 --> 00:00:02,000\nSpoken words\n")
-        r = tool("video-a11y-check", self.speech, "--captions", srt, "--skip-flash")
-        self.assertEqual(r.returncode, 0, r.stdout)
+        r = tool("video-a11y-check", self.speech, "--captions", self.good, "--skip-flash")
+        self.assertEqual(r.returncode, 0, r.stdout); self.assertNotIn("flashing", r.stdout)
 
     def test_late_and_partial_captions_fail(self):
-        srt = TMP / "late.srt"
-        srt.write_text("1\n00:00:01,500 --> 00:00:01,900\nToo late\n")
-        r = tool("video-a11y-check", self.speech, "--captions", srt, "--skip-flash")
+        r = tool("video-a11y-check", self.speech, "--captions", self.late, "--skip-flash")
         self.assertEqual(r.returncode, 1); self.assertIn("first cue", r.stdout)
 
     def test_captions_file_without_cues_is_named(self):
@@ -347,9 +344,7 @@ class VideoCli(unittest.TestCase):
             self.assertEqual(r.returncode, 2, bad + r.stdout + r.stderr)
 
     def test_lead_takes_inf_but_not_nan(self):
-        srt = TMP / "late2.srt"
-        srt.write_text("1\n00:00:01,500 --> 00:00:01,900\nToo late\n")
-        args = ("video-a11y-check", self.speech, "--captions", srt, "--skip-flash", "--min-coverage", "0")
+        args = ("video-a11y-check", self.speech, "--captions", self.late, "--skip-flash", "--min-coverage", "0")
         self.assertEqual(tool(*args).returncode, 1)
         for bad in ("nan", "-nan", "-inf", "-1", "abc"):
             with self.subTest(bad=bad):
@@ -361,13 +356,11 @@ class VideoCli(unittest.TestCase):
             self.assertEqual(tool(*args, "--lead", good).returncode, code, good)
 
     def test_speech_must_be_start_before_end(self):
-        srt = TMP / "good3.srt"
-        srt.write_text("1\n00:00:00,100 --> 00:00:02,000\nSpoken words\n")
         for bad in ("abc", "5", "0:01:07", "2:2", "6:1", "-1:2"):
-            r = tool("video-a11y-check", self.speech, "--speech", bad, "--captions", srt, "--skip-flash")
+            r = tool("video-a11y-check", self.speech, "--speech", bad, "--captions", self.good, "--skip-flash")
             self.assertEqual(r.returncode, 2, bad + r.stdout + r.stderr)
             self.assertNotIn("Traceback", r.stderr, bad)
-        r = tool("video-a11y-check", self.speech, "--speech", "0:2", "--captions", srt, "--skip-flash")
+        r = tool("video-a11y-check", self.speech, "--speech", "0:2", "--captions", self.good, "--skip-flash")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
     def test_grid_and_fps_must_be_positive(self):
@@ -522,11 +515,6 @@ class AudioCli(unittest.TestCase):
         r = tool("audio-loudness", "check", self.loud, "--lufs", "-9", "--tolerance", "20", "--max-true-peak", "-40")
         self.assertEqual(r.returncode, 1); self.assertIn("true peak", r.stdout)
 
-    def rate(self, path):
-        r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=sample_rate", "-of", "csv=p=0", str(path)],
-                           capture_output=True, text=True)
-        return int(r.stdout.strip())
-
     def test_output_that_is_an_input_under_another_name_is_refused(self):
         (TMP / "sub").mkdir(exist_ok=True)
         for cmd in ("normalize", "mix"):
@@ -635,16 +623,13 @@ class AudioCli(unittest.TestCase):
             self.assertEqual(r.returncode, 2, r.stdout); self.assertIn("same file", r.stderr)
             self.assertEqual((here / name).read_bytes(), self.quiet.read_bytes())
 
-    def test_normalize_keeps_sample_rate(self):
-        out = TMP / "rate.wav"
-        self.assertEqual(tool("audio-loudness", "normalize", self.quiet, out).returncode, 0)
-        self.assertEqual(self.rate(self.quiet), 48000)
-        self.assertEqual(self.rate(out), 48000)
-
-    def test_mix_keeps_voice_sample_rate(self):
-        out = TMP / "mixrate.wav"
-        self.assertEqual(tool("audio-loudness", "mix", self.loud, self.quiet, out).returncode, 0)
-        self.assertEqual(self.rate(out), 48000)
+    def test_the_sample_rate_of_the_voice_is_kept(self):
+        voice, out = TMP / "44100.wav", TMP / "rate.wav"  # not 48000, which is what the program uses when it cannot tell
+        ff("-f", "lavfi", "-i", "sine=d=2:r=44100", voice)
+        for args in (("normalize", voice, out), ("mix", voice, self.quiet, out)):
+            with self.subTest(args[0]):
+                r = tool("audio-loudness", *args); self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertEqual(mqa.probe(str(out))["streams"][0]["sample_rate"], "44100")
 
     def check_cut(self, path):
         return tool("audio-loudness", "check", path, "--lufs", "-23", "--tolerance", "3")
@@ -1017,10 +1002,7 @@ class PreviousOutput(unittest.TestCase):
 
     def env(self, then):
         """An ffmpeg that measures, but empties the output and then does what it is told, as the real one when it fails."""
-        d = Path(tempfile.mkdtemp(dir=self.here))
-        (d / "ffmpeg").write_text('#!/bin/sh\nfor last; do :; done\n[ "$last" = - ] && exec %s "$@"\n%s\n' % (shutil.which("ffmpeg"), then))
-        (d / "ffmpeg").chmod(0o755)
-        return dict(os.environ, PATH=str(d) + os.pathsep + os.environ["PATH"], TMPDIR=str(self.temp))
+        return fake_ffmpeg('for last; do :; done\n[ "$last" = - ] && exec %s "$@"\n%s\n' % (shutil.which("ffmpeg"), then), TMPDIR=str(self.temp))
 
     def test_a_failure_keeps_it(self):
         for args in (("normalize", "voice.wav"), ("mix", "voice.wav", "voice.wav")):
@@ -1067,10 +1049,7 @@ runpy.run_path(sys.argv[0], run_name="__main__")
 
     def test_a_signal_while_the_result_is_measured_keeps_it(self):
         # the real ffmpeg, except that it waits when it is asked to measure the output
-        d = Path(tempfile.mkdtemp(dir=self.here))
-        (d / "ffmpeg").write_text('#!/bin/sh\ncase "$*" in *"-i out.wav"*) : > measuring; exec sleep 20;; esac\nexec %s "$@"\n' % shutil.which("ffmpeg"))
-        (d / "ffmpeg").chmod(0o755)
-        env = dict(os.environ, PATH=str(d) + os.pathsep + os.environ["PATH"], TMPDIR=str(self.temp))
+        env = fake_ffmpeg('case "$*" in *"-i out.wav"*) : > measuring; exec sleep 20;; esac\nexec %s "$@"\n' % shutil.which("ffmpeg"), TMPDIR=str(self.temp))
         with subprocess.Popen([sys.executable, str(ROOT / "bin" / "audio-loudness"), "normalize", "voice.wav", "out.wav"], cwd=self.here, env=env) as p:
             end = time.time() + 60
             while not (self.here / "measuring").exists() and time.time() < end:
@@ -1138,10 +1117,7 @@ class FailingFfmpeg(unittest.TestCase):
            "-c:v", "mpeg4", "-c:a", "aac", "-c:s", "srt", cls.video)
 
     def fake(self, body):
-        d = Path(tempfile.mkdtemp())
-        (d / "ffmpeg").write_text("#!/bin/sh\n" + TO_THE_TIMES + body)
-        (d / "ffmpeg").chmod(0o755)
-        return dict(os.environ, PATH=str(d) + os.pathsep + os.environ["PATH"])
+        return fake_ffmpeg(TO_THE_TIMES + body)
 
     def assert_error(self, r, message="ffmpeg"):
         self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
@@ -1198,6 +1174,23 @@ class FailingFfmpeg(unittest.TestCase):
         body = ("echo '{\"input_i\":\"-14\",\"input_tp\":\"-2\",\"input_lra\":\"1\",\"input_thresh\":\"-24\",\"target_offset\":\"0\"}' >&2\nexit 1\n")
         self.assert_error(tool("audio-loudness", "check", self.video, env=self.fake(body)))
 
+    def test_loudness_options_reach_ffmpeg(self):
+        log = TMP / "asked.txt"
+        body = ("printf '%%s\\n' \"$*\" >> '%s'\n" % log +
+                "echo '{\"input_i\":\"-14\",\"input_tp\":\"-2\",\"input_lra\":\"1\",\"input_thresh\":\"-24\",\"target_offset\":\"0\"}' >&2\n")
+        env, out = self.fake(body), TMP / "asked.wav"
+        for args, wanted in ((("normalize", self.video, out), ("loudnorm=I=-14.0:TP=-1.5:LRA=11.0:",)),
+                             (("normalize", self.video, out, "--lufs", "-16", "--true-peak", "-3", "--lra", "7"), ("loudnorm=I=-16.0:TP=-3.0:LRA=7.0:",)),
+                             (("mix", self.video, self.video, out), ("volume=-10.0dB,", "loudnorm=I=-14.0:TP=-1.5:LRA=11:")),
+                             (("mix", self.video, self.video, out, "--music-db", "-20", "--lufs", "-16", "--true-peak", "-3"), ("volume=-20.0dB,", "loudnorm=I=-16.0:TP=-3.0:LRA=11:"))):
+            log.write_text("")
+            r = tool("audio-loudness", *args, env=env)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            written = [line for line in log.read_text().splitlines() if line.endswith(str(out)) and " -y " in line]
+            self.assertTrue(written, log.read_text())
+            for text in wanted:
+                self.assertIn(text, written[0])
+
     def test_warning_trusts_the_file_and_not_what_loudnorm_says(self):
         # with a high loudness range, loudnorm says -14.0 (output_i) and the file measures less
         body = ("echo '{\"input_i\":\"%s\",\"input_tp\":\"-2\",\"input_lra\":\"17\",\"input_thresh\":\"-24\",\"target_offset\":\"0\",\"output_i\":\"-14.0\"}' >&2\n")
@@ -1244,10 +1237,7 @@ class TruncatedVideo(unittest.TestCase):
     def test_partial_decode_with_exit_0_is_not_a_pass(self):
         video = TMP / "partial.mp4"
         ff(*self.PICTURE, "-c:v", "mpeg4", video)
-        d = Path(tempfile.mkdtemp())
-        (d / "ffmpeg").write_text("#!/bin/sh\n" + TO_THE_TIMES + ONE_SECOND)  # 1 s of 4 s
-        (d / "ffmpeg").chmod(0o755)
-        self.assert_truncated(self.flash(video, env=dict(os.environ, PATH=str(d) + os.pathsep + os.environ["PATH"])))
+        self.assert_truncated(self.flash(video, env=fake_ffmpeg(TO_THE_TIMES + ONE_SECOND)))  # 1 s of 4 s
 
     def test_audio_longer_than_video_passes(self):
         for name in ("longaudio.mp4", "longaudio.mkv", "longaudio.wmv", "longaudio.ts"):
