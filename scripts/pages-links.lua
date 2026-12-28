@@ -5,6 +5,14 @@ local function scheme(url) return url:match("^%s*([%a][%w+.-]*):") end
 local function relative(url)
   return not (scheme(url) or url:match("^%s*//") or url:match("^#"))
 end
+-- Relative links are copied as written, so write them from the top of the repository. The forms checked here stop the build, even one that GitHub would open. Others, such as docs%2Fa.md or ./a.md, are copied without a warning.
+local function plain(url)
+  local path = "/" .. url:match("^[^?#]*"):gsub("%%2[eE]", "."):gsub("%%2[fF]", "/")
+  if url:match("^?") or url:match("[ \t\r\n\\]") or path:find("//", 1, true) or (path .. "/"):find("/../", 1, true) then
+    error("README link not written from the top of the repository: " .. url)
+  end
+  return url
+end
 -- Links: http(s), mailto. Images: https only (the CSP blocks the rest). Directories resolve to /blob/main/<dir>, which GitHub redirects to the tree.
 local function safe(url, image)
   local s = scheme(url)
@@ -12,26 +20,14 @@ local function safe(url, image)
   s = s:lower()
   return (s == "https" and url:match("^%s*[hH][tT][tT][pP][sS]://")) or (not image and (s == "http" or s == "mailto"))
 end
--- /docs/a.md and ../x become repo-root paths; ".." cannot climb above the root.
-local function resolve(url)
-  local path, rest = url:match("^([^?#]*)(.*)$")
-  path = path:gsub("%%2[eE]", "."):gsub("%%2[fF]", "/"):gsub("\\", "/") -- encoded dots/slashes and backslashes
-  local parts = {}
-  for seg in path:gmatch("[^/]+") do
-    if seg == ".." then table.remove(parts) elseif seg ~= "." then parts[#parts + 1] = seg end
-  end
-  local joined = table.concat(parts, "/"):gsub(" ", "%%20")
-  if joined == "" then joined = "README.md" end -- "?x", "#x" or "/" point at the README itself
-  return joined .. rest
-end
 function Link(link)
   if not safe(link.target) then return link.content end
-  if relative(link.target) then link.target = source .. "/blob/main/" .. resolve(link.target) end
+  if relative(link.target) then link.target = source .. "/blob/main/" .. plain(link.target) end
   return link
 end
 function Image(image)
   if image.src:match("^%s*#") or not safe(image.src, true) then return image.caption end
-  if relative(image.src) then image.src = source .. "/raw/refs/heads/main/" .. resolve(image.src) end
+  if relative(image.src) then image.src = source .. "/raw/refs/heads/main/" .. plain(image.src) end
   return image
 end
 function RawBlock() return {} end

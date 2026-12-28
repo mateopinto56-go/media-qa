@@ -24,13 +24,10 @@ import mqa  # noqa: E402
 SILENT = "silent (no measurable loudness)"
 
 
-def measure(path, extra_filter=None, filter_complex=None, extra_inputs=()):
+def measure(path, filter_complex=None, extra_inputs=()):
     f = "loudnorm=I=-23:TP=-2:LRA=11:print_format=json"
-    if filter_complex:
-        cmd = ["ffmpeg", "-nostdin", "-hide_banner", "-i", path, *extra_inputs, "-filter_complex", filter_complex + ",%s" % f, "-f", "null", "-"]
-    else:
-        cmd = ["ffmpeg", "-nostdin", "-hide_banner", "-i", path, "-vn", "-af", f, "-f", "null", "-"]
-    r = mqa.run(cmd)
+    how = ["-filter_complex", filter_complex + "," + f] if filter_complex else ["-vn", "-af", f]
+    r = mqa.run(["ffmpeg", "-nostdin", "-hide_banner", "-i", path, *extra_inputs, *how, "-f", "null", "-"])
     m = re.search(r"\{[^{}]*\"input_i\"[^{}]*\}", r.stderr, re.S)
     # ffprobe only explains a failure: before ffmpeg, it would take the start of a pipe and leave the rest to be measured
     if (r.returncode or not m) and not mqa.read_once(path) and not any(s.get("codec_type") == "audio" for s in mqa.probe(path).get("streams", [])):

@@ -120,13 +120,7 @@ def check_flashes(video, info, a):
 
 
 def fraction(text):
-    try:
-        v = float(text)
-    except ValueError:
-        v = -1.0
-    if not 0.0 <= v <= 1.0:
-        raise argparse.ArgumentTypeError("%r is not a fraction between 0 and 1 (use 0.7 for 70%%)" % text)
-    return v
+    return mqa.finite(text, 0.0, 1.0, "a fraction between 0 and 1 (use 0.7 for 70%)")
 
 
 def speech_range(text):

@@ -35,9 +35,9 @@ def need(tool):
         die("error: %s is not installed or not on PATH" % tool)
 
 
-def run(cmd, **kw):
+def run(cmd):
     # ffmpeg prints the tags of a file as they are, and old files hold Latin-1
-    return subprocess.run(cmd, capture_output=True, encoding="utf-8", errors="replace", **kw)
+    return subprocess.run(cmd, capture_output=True, encoding="utf-8", errors="replace")
 
 
 def on_disk(path):
@@ -220,11 +220,10 @@ def overlap(a, b):
     return total
 
 
-def speech_ranges(path, info, noise_db=-35, min_silence=0.5):
+def speech_ranges(path, info):
     """Speech = all the sound that is not silence (ffmpeg silencedetect). [] if there is no audio."""
-    need("ffmpeg")
     need_file(path)
-    r = run(["ffmpeg", "-nostdin", "-i", path, "-vn", "-af", "silencedetect=n=%ddB:d=%s" % (noise_db, min_silence), "-f", "null", "-"])
+    r = run(["ffmpeg", "-nostdin", "-i", path, "-vn", "-af", "silencedetect=n=-35dB:d=0.5", "-f", "null", "-"])
     if r.returncode:
         die("error: ffmpeg failed: %s" % r.stderr.strip()[-300:])
     times = re.findall(r"\btime=(\d+):(\d\d):(\d\d(?:\.\d+)?)", r.stderr)
