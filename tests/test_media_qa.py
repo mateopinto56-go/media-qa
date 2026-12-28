@@ -714,7 +714,7 @@ class AudioCli(unittest.TestCase):
         self.assertIn("silent (no measurable loudness)", r.stdout)
         self.assertNotIn("-inf", r.stdout)
 
-    def test_mix_ducks_and_normalizes(self):
+    def test_mix_reaches_the_target(self):
         out = TMP / "mix.wav"
         r = tool("audio-loudness", "mix", self.loud, self.quiet, out, "--lufs", "-16")
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -758,7 +758,7 @@ class AudioCli(unittest.TestCase):
         ff("-f", "lavfi", "-i", "sine=f=6000:d=10:r=48000,volume=6dB", music)
         self.assertEqual(tool("audio-loudness", "mix", voice, music, out, "--full-music").returncode, 0)
         only_music = "highpass=f=4000:p=2,highpass=f=4000:p=2,"
-        self.assertGreater(self.peak(out, only_music + "atrim=7:9"), self.peak(out, only_music + "atrim=1:3") + 6)
+        self.assertGreater(self.peak(out, only_music + "atrim=7:9"), self.peak(out, only_music + "atrim=1:3") + 15)  # 25 dB with the compressor, 7 without it
 
     def test_44100_hz_input_can_be_written_as_opus(self):
         # Opus has no 44100 Hz. The 15 kHz tone would not survive a rate that is too low.
