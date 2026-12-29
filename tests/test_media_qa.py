@@ -40,7 +40,7 @@ TO_THE_TIMES = r"""for a; do case "$a" in *file=*/frames.txt*) cd "$(printf %s "
 # for a fake ffmpeg: 30 black 32x18 frames in one second, with their times
 ONE_SECOND = """for i in 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29; do
 echo "frame:$i pts:$((i * 33333)) pts_time:0"; done | tee frames.txt > ticks.txt
-head -c 17280 /dev/zero
+head -c 103680 /dev/zero
 """
 
 
@@ -168,7 +168,7 @@ class FlashArea(unittest.TestCase):
         """2 s at 30 fps where the blocks (column, row) in hot flash 5 times per second over black.
         They flash white, or the gray level given if hot is a dict."""
         levels = hot if isinstance(hot, dict) else dict.fromkeys(hot, 255)
-        lit = bytes(levels.get((x, y), 0) for y in range(grid[1]) for x in range(grid[0]))
+        lit = b"".join(bytes([levels.get((x, y), 0)] * 3) for y in range(grid[1]) for x in range(grid[0])) * 2  # in color, and below it in gray
         raw = b"".join(lit if i // 3 % 2 else bytes(len(lit)) for i in range(60))
 
         def ffmpeg(cmd, **kw):
@@ -991,6 +991,33 @@ class FlashSampling(unittest.TestCase):
         ff("-f", "lavfi", "-i", "color=c=gray:s=160x90:r=30:d=4,geq=lum='if(lt(T,2),143,if(lt(mod(N,4),2),124,158))':cb=128:cr=128", "-c:v", "ffv1", video)
         self.check(video, 1)
 
+    def test_flash_just_over_the_threshold(self):
+        # black and green 105 of 255, a change of 0.101: two levels lost on the way to RGB would hide it, and in gray it is 0.04
+        video = TMP / "just-over.mkv"
+        ff("-f", "lavfi", "-i", "color=c=black:s=64x64:r=30:d=2", "-f", "lavfi", "-i", "color=c=0x006900:s=64x64:r=30:d=2",
+           "-filter_complex", "[0][1]blend=all_expr='if(lt(mod(N,4),2),A,B)',format=yuv420p", "-c:v", "ffv1", video)
+        self.check(video, 1)
+
+    def test_large_video_without_a_color_matrix(self):
+        # black and a red that is 0.109 in BT.709 and 0.089 in BT.601: players read large videos as the first, small ones as the second
+        for size, tag, code in (("1280x720", "unknown", 1), ("640x360", "unknown", 0), ("1280x720", "smpte170m", 0), ("640x360", "bt709", 1)):
+            video = TMP / ("matrix-%s-%s.mkv" % (size, tag))
+            ff("-f", "lavfi", "-i", "color=c=black:s=16x16:r=30:d=2,geq=lum='if(lt(mod(N,4),2),16,50)':cb='if(lt(mod(N,4),2),128,109)':cr='if(lt(mod(N,4),2),128,211)',"
+               "scale=%s:flags=neighbor,setparams=colorspace=%s" % (size, tag), "-c:v", "ffv1", video)
+            self.check(video, code)
+
+    def test_flash_between_two_colors(self):
+        # seen in RGB and stored without loss, so that each picture has the color written here
+        def video(name, one, other):
+            ff("-f", "lavfi", "-i", "color=c=%s:s=64x64:r=30:d=2" % one, "-f", "lavfi", "-i", "color=c=%s:s=64x64:r=30:d=2" % other,
+               "-filter_complex", "[0]format=gbrp[a];[1]format=gbrp[b];[a][b]blend=all_expr='if(lt(mod(N,4),2),A,B)'", "-c:v", "ffv1", TMP / name)
+            return TMP / name
+        for n, (one, other, code) in enumerate((
+                ("0x000000", "0xff0000", 1), ("0x000000", "0x800080", 0), ("0x000000", "0xb000b0", 1), ("0x000000", "0x007800", 1),
+                ("0x00ff00", "0x969696", 1), ("0x000000", "0x0000ff", 0),  # blue on black changes luminance by 0.07 only
+                ("0xff0000", "0x808080", 1), ("0x00c800", "0xacacac", 1))):  # the same luminance, seen in gray
+            self.check(video("colors%d.mkv" % n, one, other), code)
+
     def test_three_flashes_per_second_pass_at_any_rate(self):
         for rate in (24, 30, 60):
             self.check(self.video("three%d.mkv" % rate, rate, 3, 3), 0)
@@ -1163,7 +1190,7 @@ class FailingFfmpeg(unittest.TestCase):
 
     def test_flash_decode_failure(self):
         # ten black 32x18 frames, then a failure
-        env = self.fake("head -c 5760 /dev/zero\nexit 1\n")
+        env = self.fake("head -c 34560 /dev/zero\nexit 1\n")
         self.assert_error(tool("video-a11y-check", self.video, "--skip-captions", env=env))
 
     def test_silencedetect_failure(self):
@@ -1204,7 +1231,7 @@ class FailingFfmpeg(unittest.TestCase):
 
     def test_frames_without_times_are_not_a_pass(self):
         for times in ("", "echo 'frame:0 pts:NOPTS pts_time:NOPTS' > frames.txt\n", "printf 'frame:0 pts:5\\nframe:1 pts:3\\n' > frames.txt\n"):
-            env = self.fake(times + "head -c %d /dev/zero\n" % (576 * max(1, times.count("frame:"))))
+            env = self.fake(times + "head -c %d /dev/zero\n" % (3456 * max(1, times.count("frame:"))))
             self.assert_error(tool("video-a11y-check", self.video, "--skip-captions", env=env))
 
     def test_loudness_failure(self):
