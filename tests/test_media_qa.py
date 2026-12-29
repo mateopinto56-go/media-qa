@@ -50,6 +50,33 @@ class Cues(unittest.TestCase):
         vtt = "WEBVTT\n\n00:01.500 --> 00:04.000\nHi\n\n01:00:00.000 --> 01:00:01.000\nLate\n"
         self.assertEqual(mqa.parse_cues(srt), [(1.0, 3.5), (60.25, 62.0)])
         self.assertEqual(mqa.parse_cues(vtt), [(1.5, 4.0), (3600.0, 3601.0)])
+        self.assertEqual(mqa.parse_cues(vtt, vtt=True), [(1.5, 4.0), (3600.0, 3601.0)])
+
+    def test_a_cue_that_shows_nothing_is_not_a_cue(self):
+        time = "%d\n00:00:0%d,000 --> 00:00:0%d,500\n%s\n\n"
+        for blank in ("", " ", "\u00a0", "\u200b\ufeff", "\u2800", "&nbsp;", "<i></i>", "{\\an8}"):
+            srt = "".join(time % (n, n, n, text) for n, text in enumerate((blank, "Words", blank), 1))
+            self.assertEqual(mqa.parse_cues(srt), [(2.0, 2.5)], blank)
+            vtt = "WEBVTT\n\n" + srt.replace(",", ".").replace("2\n", "a name\n", 1)
+            self.assertEqual(mqa.parse_cues(vtt, vtt=True), [(2.0, 2.5)], blank)
+        for text in ("42", "\u266a", "<i>Yes</i>", "\nafter a blank line", "\u00bfQu\u00e9?", "\u5b57", "<music>", "<m\u00fasica>"):
+            self.assertEqual(mqa.parse_cues(time % (1, 1, 1, text) + time % (2, 2, 2, "Words")), [(1.0, 1.5), (2.0, 2.5)], text)
+        unnumbered = "00:00:01,000 --> 00:00:02,000\n2\n\n00:00:03,000 --> 00:00:04,000\n1\n"
+        self.assertEqual(mqa.parse_cues(unnumbered), [(1.0, 2.0), (3.0, 4.0)])
+        self.assertEqual(mqa.parse_cues("WEBVTT\n\n00:01.000 --> 00:02.000\n<music>\n", vtt=True), [])  # a browser takes it for a tag
+        cue = "WEBVTT\n\n00:01.000 --> 00:02.000 align:start position:0%%\n%s\nyeah<00:01.500><c> right</c>"
+        self.assertEqual((mqa.parse_cues(cue % " ", vtt=True), mqa.parse_cues(cue % "", vtt=True)), ([(1.0, 2.0)], []))  # YouTube writes the first
+
+    def test_vtt_follows_the_rules_of_browsers(self):
+        good = "WEBVTT - title\n\n1:02:03.500 --> 01:02:04.500 align:start\nHi\n\n00:01.000-->00:02.000\nHi\n"
+        self.assertEqual((mqa.vtt_problems(good), len(mqa.parse_cues(good, vtt=True))), ([], 2))
+        for text in ("", "1\n00:00:01,000 --> 00:00:02,000\nHi\n", "\nWEBVTT\n", "WEBVTTX\n", "webvtt\n"):
+            self.assertIn("first line is not WEBVTT", mqa.vtt_problems(text)[0], text)
+        for time in ("00:00:01,000 --> 00:00:02,000", "00:00:01.00 --> 00:00:02.00", "0:01.000 --> 0:02.000", "00:61:00.000 --> 00:62:00.000",
+                     "00:00:01 --> 00:00:02", "00:00:01:000 --> 00:00:02:000", "00:00:01.0000 --> 00:00:02.0000", "00.01:01.000 --> 00.01:02.000"):
+            bad = "WEBVTT\n\n%s\nHi\n\n00:03.000 --> 00:04.000\nHi\n" % time
+            self.assertEqual(mqa.parse_cues(bad, vtt=True), [(3.0, 4.0)], time)
+            self.assertIn("leave out 1 cue(s) with times like '%s'" % time, mqa.vtt_problems(bad)[0])
 
     def test_merge_and_overlap(self):
         self.assertEqual(mqa.merge([(0, 2), (1, 3), (5, 6)]), [(0, 3), (5, 6)])
@@ -317,6 +344,16 @@ class VideoCli(unittest.TestCase):
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
         self.assertIn("no cues in %s" % srt, r.stdout)
         self.assertNotIn("no file", r.stdout)
+
+    def test_captions_that_nobody_would_see_fail(self):
+        srt = "1\n00:00:00,100 --> 00:00:02,000\n%s\n"
+        for name, data, code, word in (("blank.srt", srt % " ", 1, "no cues in"), ("renamed.vtt", srt % "Words", 1, "not WEBVTT"),
+                                       ("comma.vtt", "WEBVTT\n\n" + srt % "Words", 1, "leave out 1 cue(s)"), ("good.vtt", "WEBVTT\n\n" + (srt % "Words").replace(",", "."), 0, "PASS 1.2.2")):
+            (TMP / name).write_text(data)
+            r = tool("video-a11y-check", self.speech, "--captions", TMP / name, "--skip-flash")
+            self.assertEqual(r.returncode, code, name + r.stdout + r.stderr); self.assertIn(word, r.stdout, name)
+        (TMP / "windows.srt").write_bytes((srt % "Words").encode("utf-16"))
+        self.assertEqual(tool("video-a11y-check", self.speech, "--captions", TMP / "windows.srt", "--skip-flash").returncode, 0)
 
     def test_sibling_srt_is_found(self):
         d = TMP / "sib"; d.mkdir(exist_ok=True)
