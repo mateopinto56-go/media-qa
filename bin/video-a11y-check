@@ -30,8 +30,9 @@ def find_captions(video, explicit, info):
     for name in [explicit] if explicit else [base + ".srt", base + ".vtt"]:
         if explicit or os.path.exists(name):
             try:
-                with open(name, errors="replace") as fh:
-                    return mqa.parse_cues(fh.read()), name
+                text, vtt = mqa.read_captions(name), name.lower().endswith(".vtt")
+                bad = mqa.vtt_problems(text) if vtt else []
+                return [] if bad and not text.startswith("WEBVTT") else mqa.parse_cues(text, vtt), name, bad
             except OSError as e:
                 mqa.die("error: cannot read %s: %s" % (name, e.strerror))
     if any(s.get("codec_type") == "subtitle" for s in info.get("streams", [])):
@@ -39,8 +40,8 @@ def find_captions(video, explicit, info):
         r = mqa.run(["ffmpeg", "-nostdin", "-v", "error", "-i", video, "-map", "0:s:0", "-f", "srt", "-"])
         if r.returncode:
             mqa.die("error: ffmpeg failed to read the embedded subtitles: %s" % r.stderr.strip()[-300:])
-        return mqa.parse_cues(r.stdout), "embedded stream"
-    return [], None
+        return mqa.parse_cues(r.stdout), "embedded stream", []
+    return [], None, []
 
 
 def check_captions(video, info, a):
@@ -54,12 +55,12 @@ def check_captions(video, info, a):
     if not speech:
         out.update(passed=True, note="no speech detected: nothing to caption")
         return out
-    cues, source = find_captions(video, a.captions, info)
+    cues, source, bad = find_captions(video, a.captions, info)
     out["source"] = source
-    problems = []
-    if not cues:
+    problems = ["%s: %s" % (source, text) for text in bad]
+    if not cues and not bad:
         problems.append("speech found but no cues in %s" % source if source else "speech found but no captions (no file and no embedded stream)")
-    else:
+    elif cues:
         spans = mqa.merge(cues)
         total_speech = sum(e - s for s, e in speech)
         covered = mqa.overlap(mqa.merge(speech), spans)

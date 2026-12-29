@@ -2,6 +2,16 @@
 
 What changed in each release, newest first. Versions follow [Semantic Versioning](https://semver.org).
 
+## Unreleased
+
+`video-a11y-check` counted captions that nobody would see. **A video that passed may fail now**, and the message says why:
+
+- A cue with no text, or with only spaces, invisible characters or empty tags, counted as a caption.
+- A `.vtt` file whose first line is not `WEBVTT`, such as an `.srt` with a new name, passed. Browsers show none of it.
+- So did a `.vtt` with times like `00:00:01,500`, with a comma. Browsers leave out those cues.
+
+An `.srt` in UTF-16, as some Windows programs save it, failed with "no cues". It is read now.
+
 ## [v0.2.0](https://github.com/mateopinto56-go/media-qa/releases/tag/v0.2.0) - 2026-12-24
 
 **If you ran `video-a11y-check` with a low `--fps`, run it again.** In v0.1.0, a value below the video's own frame rate could pass a dangerous flash. So could the default of 30 on faster video, such as 50 or 60 frames per second, and on video with a variable frame rate. A PASS obtained that way does not count: repeat the check with this version. At any `--fps`, v0.1.0 could also pass a soft flash that starts from a still, medium brightness, so it is worth repeating the others too.

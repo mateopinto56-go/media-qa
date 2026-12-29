@@ -1,7 +1,8 @@
 """Shared helpers: run ffmpeg/ffprobe, parse subtitles, detect speech."""
-import argparse, json, math, os, re, shutil, subprocess, sys
+import argparse, json, math, os, re, shutil, subprocess, sys, unicodedata
 
 SRT_TIME = re.compile(r"(?:(\d+):)?(\d{1,2}):(\d{2})[.,](\d{1,3})\s*-->\s*(?:(\d+):)?(\d{1,2}):(\d{2})[.,](\d{1,3})")
+VTT_TIME = re.compile(r"\s*(?:(\d+):)?([0-5]\d):([0-5]\d)\.(\d{3})\s*-->\s*(?:(\d+):)?([0-5]\d):([0-5]\d)\.(\d{3})(?!\d)")
 
 
 def die(message):
@@ -185,15 +186,43 @@ def _secs(h, m, s, ms):
     return int(h or 0) * 3600 + int(m) * 60 + int(s) + int(ms.ljust(3, "0")) / 1000.0
 
 
-def parse_cues(text):
-    """Return [(start, end), ...] from SRT or WebVTT text."""
-    cues = []
-    for m in SRT_TIME.finditer(text):
-        g = m.groups()
-        start, end = _secs(g[0], g[1], g[2], g[3]), _secs(g[4], g[5], g[6], g[7])
-        if end > start:
-            cues.append((start, end))
+def read_captions(path):
+    """The text of a caption file. Windows programs also save SRT in UTF-16; browsers read WebVTT only in UTF-8."""
+    with open(path, "rb") as fh:
+        data = fh.read()
+    utf16 = data[:2] in (b"\xff\xfe", b"\xfe\xff") and not path.lower().endswith(".vtt")
+    return data.decode("utf-16" if utf16 else "utf-8-sig", "replace")
+
+
+def visible(text):
+    """False for a cue that shows nothing: only spaces, invisible characters or tags."""
+    text = re.sub(r"<[^>]*>|\{\\[^}]*\}|&(nbsp|lrm|rlm);", "", text)
+    return any(unicodedata.category(c) not in ("Cc", "Cf", "Zs", "Zl", "Zp") for c in text)
+
+
+def parse_cues(text, vtt=False):
+    """[(start, end), ...] of the cues that show something, from SRT or, with the rules that browsers follow, WebVTT."""
+    lines, cues = re.split(r"\r\n|\r|\n", text), []
+    times = [n for n, line in enumerate(lines) if SRT_TIME.search(line)]
+    for n, following in zip(times, times[1:] + [None]):
+        m, body = (VTT_TIME.match if vtt else SRT_TIME.search)(lines[n]), lines[n + 1:following]
+        if vtt:  # an empty line ends the cue; one with a space, as YouTube writes, does not
+            body = (body + [""])[:(body + [""]).index("")]
+        elif following:  # the last number is that of the next cue
+            body = re.sub(r"\d+\s*$", "", "\n".join(body)).split("\n")
+        if m and visible("\n".join(body)):
+            start, end = _secs(*m.groups()[:4]), _secs(*m.groups()[4:])
+            if end > start:
+                cues.append((start, end))
     return sorted(cues)
+
+
+def vtt_problems(text):
+    """What makes a browser leave out cues of a WebVTT file, or all of them."""
+    if not re.match(r"WEBVTT(?![^ \t\r\n])", text):
+        return ["the first line is not WEBVTT, or the file is not in UTF-8, so browsers show none of it"]
+    bad = [line.strip() for line in re.split(r"[\r\n]+", text) if SRT_TIME.search(line) and not VTT_TIME.match(line)]
+    return ["browsers leave out %d cue(s) with times like %r: WebVTT needs 00:00:01.500 --> 00:00:03.000" % (len(bad), bad[0][:60])] if bad else []
 
 
 def merge(ranges):
