@@ -194,10 +194,11 @@ def read_captions(path):
     return data.decode("utf-16" if utf16 else "utf-8-sig", "replace")
 
 
-def visible(text):
-    """False for a cue that shows nothing: only spaces, invisible characters or tags."""
-    text = re.sub(r"<[^>]*>|\{\\[^}]*\}|&(nbsp|lrm|rlm);", "", text)
-    return any(unicodedata.category(c) not in ("Cc", "Cf", "Zs", "Zl", "Zp") for c in text)
+def visible(text, vtt=False):
+    """False for a cue that shows nothing: only spaces, invisible characters or tags. In SRT, <music> is text."""
+    tag = r"<[^>]*>" if vtt else r"(?i)</?(?:b|i|u|s|font)\b[^>]*>"
+    text = re.sub(tag + r"|\{\\[^}]*\}|&(nbsp|lrm|rlm);", "", text)
+    return any(unicodedata.category(c) not in ("Cc", "Cf", "Zs", "Zl", "Zp") and c not in "\u2800\u3164" for c in text)  # and two blank letters
 
 
 def parse_cues(text, vtt=False):
@@ -208,9 +209,9 @@ def parse_cues(text, vtt=False):
         m, body = (VTT_TIME.match if vtt else SRT_TIME.search)(lines[n]), lines[n + 1:following]
         if vtt:  # an empty line ends the cue; one with a space, as YouTube writes, does not
             body = (body + [""])[:(body + [""]).index("")]
-        elif following:  # the last number is that of the next cue
-            body = re.sub(r"\d+\s*$", "", "\n".join(body)).split("\n")
-        if m and visible("\n".join(body)):
+        elif following and body and body[-1].strip().isdigit():  # the number of the next cue
+            body = body[:-1]
+        if m and visible("\n".join(body), vtt):
             start, end = _secs(*m.groups()[:4]), _secs(*m.groups()[4:])
             if end > start:
                 cues.append((start, end))
@@ -221,7 +222,7 @@ def vtt_problems(text):
     """What makes a browser leave out cues of a WebVTT file, or all of them."""
     if not re.match(r"WEBVTT(?![^ \t\r\n])", text):
         return ["the first line is not WEBVTT, or the file is not in UTF-8, so browsers show none of it"]
-    bad = [line.strip() for line in re.split(r"[\r\n]+", text) if SRT_TIME.search(line) and not VTT_TIME.match(line)]
+    bad = [line.strip() for line in re.split(r"[\r\n]+", text) if re.search(r"\d\s*-->\s*\d", line) and not VTT_TIME.match(line)]
     return ["browsers leave out %d cue(s) with times like %r: WebVTT needs 00:00:01.500 --> 00:00:03.000" % (len(bad), bad[0][:60])] if bad else []
 
 

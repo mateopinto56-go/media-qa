@@ -54,13 +54,16 @@ class Cues(unittest.TestCase):
 
     def test_a_cue_that_shows_nothing_is_not_a_cue(self):
         time = "%d\n00:00:0%d,000 --> 00:00:0%d,500\n%s\n\n"
-        for blank in ("", " ", "\u00a0", "\u200b\ufeff", "&nbsp;", "<i></i>", "{\\an8}"):
+        for blank in ("", " ", "\u00a0", "\u200b\ufeff", "\u2800", "&nbsp;", "<i></i>", "{\\an8}"):
             srt = "".join(time % (n, n, n, text) for n, text in enumerate((blank, "Words", blank), 1))
             self.assertEqual(mqa.parse_cues(srt), [(2.0, 2.5)], blank)
             vtt = "WEBVTT\n\n" + srt.replace(",", ".").replace("2\n", "a name\n", 1)
             self.assertEqual(mqa.parse_cues(vtt, vtt=True), [(2.0, 2.5)], blank)
-        for text in ("42", "\u266a", "<i>Yes</i>", "\nafter a blank line", "\u00bfQu\u00e9?", "\u5b57"):
+        for text in ("42", "\u266a", "<i>Yes</i>", "\nafter a blank line", "\u00bfQu\u00e9?", "\u5b57", "<music>", "<m\u00fasica>"):
             self.assertEqual(mqa.parse_cues(time % (1, 1, 1, text) + time % (2, 2, 2, "Words")), [(1.0, 1.5), (2.0, 2.5)], text)
+        unnumbered = "00:00:01,000 --> 00:00:02,000\n2\n\n00:00:03,000 --> 00:00:04,000\n1\n"
+        self.assertEqual(mqa.parse_cues(unnumbered), [(1.0, 2.0), (3.0, 4.0)])
+        self.assertEqual(mqa.parse_cues("WEBVTT\n\n00:01.000 --> 00:02.000\n<music>\n", vtt=True), [])  # a browser takes it for a tag
         cue = "WEBVTT\n\n00:01.000 --> 00:02.000 align:start position:0%%\n%s\nyeah<00:01.500><c> right</c>"
         self.assertEqual((mqa.parse_cues(cue % " ", vtt=True), mqa.parse_cues(cue % "", vtt=True)), ([(1.0, 2.0)], []))  # YouTube writes the first
 
@@ -69,7 +72,8 @@ class Cues(unittest.TestCase):
         self.assertEqual((mqa.vtt_problems(good), len(mqa.parse_cues(good, vtt=True))), ([], 2))
         for text in ("", "1\n00:00:01,000 --> 00:00:02,000\nHi\n", "\nWEBVTT\n", "WEBVTTX\n", "webvtt\n"):
             self.assertIn("first line is not WEBVTT", mqa.vtt_problems(text)[0], text)
-        for time in ("00:00:01,000 --> 00:00:02,000", "00:00:01.00 --> 00:00:02.00", "0:01.000 --> 0:02.000", "00:61:00.000 --> 00:62:00.000"):
+        for time in ("00:00:01,000 --> 00:00:02,000", "00:00:01.00 --> 00:00:02.00", "0:01.000 --> 0:02.000", "00:61:00.000 --> 00:62:00.000",
+                     "00:00:01 --> 00:00:02", "00:00:01:000 --> 00:00:02:000", "00:00:01.0000 --> 00:00:02.0000", "00.01:01.000 --> 00.01:02.000"):
             bad = "WEBVTT\n\n%s\nHi\n\n00:03.000 --> 00:04.000\nHi\n" % time
             self.assertEqual(mqa.parse_cues(bad, vtt=True), [(3.0, 4.0)], time)
             self.assertIn("leave out 1 cue(s) with times like '%s'" % time, mqa.vtt_problems(bad)[0])

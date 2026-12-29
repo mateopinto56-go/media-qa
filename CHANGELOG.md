@@ -9,8 +9,9 @@ What changed in each release, newest first. Versions follow [Semantic Versioning
 - A cue with no text, or with only spaces, invisible characters or empty tags, counted as a caption.
 - A `.vtt` file whose first line is not `WEBVTT`, such as an `.srt` with a new name, passed. Browsers show none of it.
 - So did a `.vtt` with times like `00:00:01,500`, with a comma. Browsers leave out those cues.
+- The text of a `.vtt` cue after an empty line counted. Browsers leave it out.
 
-An `.srt` in UTF-16, as some Windows programs save it, failed with "no cues". It is read now.
+An `.srt` in UTF-16 with a byte order mark, as some Windows programs save it, failed with "no cues". It is read now.
 
 ## [v0.2.0](https://github.com/mateopinto56-go/media-qa/releases/tag/v0.2.0) - 2026-12-24
 
