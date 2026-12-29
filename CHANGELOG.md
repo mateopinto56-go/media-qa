@@ -2,7 +2,7 @@
 
 What changed in each release, newest first. Versions follow [Semantic Versioning](https://semver.org).
 
-## [v0.3.0](https://github.com/mateopinto56-go/media-qa/releases/tag/v0.3.0) - 2026-12-29
+## [v0.3.0](https://github.com/mateopinto56-go/media-qa/releases/tag/v0.3.0) - 2026-12-30
 
 `video-a11y-check` counted captions that nobody would see. **A video that passed may fail now**, and the message says why:
 
