@@ -236,6 +236,9 @@ class FlashArea(unittest.TestCase):
         self.assertEqual(anamorphic["worst_area"], wide["worst_area"])
 
 
+DETAILS = "docs/how-it-checks.md", "docs/how-it-checks.es.md"
+
+
 class Docs(unittest.TestCase):
     def read(self, *names):
         return [(n, (ROOT / n).read_text(encoding="utf-8")) for n in names]
@@ -245,46 +248,45 @@ class Docs(unittest.TestCase):
             self.assertIn("git clone https://github.com/mateopinto56-go/media-qa.git && cd media-qa\n", text, name)
 
     def test_dynamic_loudnorm_fallback_is_documented(self):
-        for name, text in self.read("README.md", "README.es.md", "bin/audio-loudness"):
+        for name, text in self.read(*DETAILS, "bin/audio-loudness"):
             self.assertRegex(text, r"dynamic mode|modo dinámico", name)
 
     def test_flash_sampling_is_documented(self):
         self.assertNotIn("sampling rate", flash.__doc__)  # there is none: every frame is measured
-        for name, text in self.read("README.md", "README.es.md"):
-            self.assertRegex(text, r"Every frame of the video is measured|Se miden todos los cuadros", name)
+        for name, text in self.read(*DETAILS):
+            self.assertRegex(text, r"Every frame is measured|Se miden todos los cuadros", name)
             self.assertRegex(text, r"`--fps`[^.]*(no effect|no hace nada)", name)
-        for name, text in self.read("README.md", "README.es.md", "lib/flash.py"):
+        for name, text in self.read(*DETAILS, "lib/flash.py"):
             self.assertRegex(text, r"(?i)interlaced|entrelazado", name)
 
     def test_full_screen_on_an_ordinary_monitor_is_a_documented_limit(self):
-        for name, text in self.read("README.md", "README.es.md", "lib/flash.py"):
+        for name, text in self.read(*DETAILS, "lib/flash.py"):
             self.assertIn("1920 x 1080", text, name)
 
     def test_false_alarms_from_motion_next_to_a_flash_are_documented(self):
-        for name, text in self.read("README.md", "README.es.md", "lib/flash.py"):
+        for name, text in self.read(*DETAILS, "lib/flash.py"):
             self.assertNotIn("same rhythm", text, name)
             self.assertRegex(text, r"camera shake|cámara en mano|other motion next to a flash", name)
 
     def test_faint_edges_of_bright_flashes_are_a_documented_limit(self):
-        for name, text in self.read("README.md", "README.es.md", "lib/flash.py"):
+        for name, text in self.read(*DETAILS, "lib/flash.py"):
             self.assertRegex(text, r"about a sixth|un sexto", name)
 
     def test_limits_of_the_loudness_check_are_documented(self):
-        for name, text in self.read("README.md", "README.es.md", "bin/audio-loudness"):
+        for name, text in self.read(*DETAILS, "bin/audio-loudness"):
             self.assertRegex(text, r"needs free temporary space for a copy|necesita espacio temporal libre para una copia", name)
-        for name, text in self.read("README.md", "README.es.md"):
-            self.assertRegex(text, r"a cut WAV, CAF, MP3|un WAV, CAF, MP3[^.]* cortado", name)
+        for name, text in self.read(*DETAILS):
+            self.assertRegex(text, r"(?i)a cut WAV, CAF, MP3|un WAV, CAF, MP3[^.]* cortado", name)
 
     def test_minimum_python_is_the_same_everywhere(self):
         found = {re.search(r"Python (3\.\d+)", text).group(1) for _, text in self.read("README.md", "README.es.md", "CONTRIBUTING.md")}
         self.assertEqual(found, {"3.8"})
 
-    def test_readmes_point_to_both_places_with_flash_limits(self):
-        for (name, text), section in zip(self.read("README.md", "README.es.md"), ("Limits", "Límites")):
-            line = next(l for l in text.splitlines() if "`lib/flash.py`" in l)
-            self.assertNotRegex(line, r"Full details and limits|Los detalles y límites", name)
-            self.assertRegex(line, r"`lib/flash\.py`; .*\b%s\b" % section, name)
-            self.assertIn("\n## %s\n" % section, text, name)
+    def test_readmes_link_to_the_details(self):
+        for (name, text), page in zip(self.read("README.md", "README.es.md"), DETAILS):
+            self.assertIn("](%s)" % page, text, name)
+        for name, text in self.read(*DETAILS):
+            self.assertIn("[`lib/flash.py`](../lib/flash.py)", text, name)
 
     def test_readmes_name_the_sample_file_and_how_to_use_it(self):
         for name, text in self.read("README.md", "README.es.md"):
