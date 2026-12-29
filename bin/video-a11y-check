@@ -11,7 +11,7 @@
   2.3.1 Three flashes or below threshold: see lib/flash.py for the exact (approximate) reading.
         Every frame of the video is measured, at its own time. --fps N is still accepted, but it no longer skips frames.
 
-This is mechanical help, not a conformance statement: it does not judge caption accuracy, speaker labels or red flashes.
+This is mechanical help, not a conformance statement: it does not judge caption accuracy, speaker labels or the separate WCAG rule for saturated red.
 Exit codes: 0 passed, 1 failed, 2 error.
 """
 import sys; sys.dont_write_bytecode = True
@@ -93,8 +93,8 @@ def check_flashes(video, info, a):
     # ffmpeg reads the colors of a video that does not name its matrix as BT.601. Players read a large one as BT.709, and so does this.
     s = mqa.picture(info)
     large = s.get("pix_fmt", "").startswith("yuv") and s.get("color_space", "unknown") == "unknown" and ((s.get("width") or 0) >= 1280 or (s.get("height") or 0) > 576)
-    graph = ("split[c][g];[c]" + small + "+accurate_rnd+full_chroma_int" + ":in_color_matrix=bt709" * large + ",format=rgb24[c];[g]" + small + ",format=gray,format=rgb24[g];"
-             "[c][g]vstack,split[a][b];[b]fps=%d,%s,nullsink;[a]%s")
+    graph = ("split[c][g];[c]" + small + "+accurate_rnd+full_chroma_int" + ":in_color_matrix=bt709" * large + ",format=rgb24[c];[g]" + small + ",format=gray,format=rgb24,split[g][b];"
+             "[b]fps=%d,%s,nullsink;[c][g]vstack,%s")  # counted before vstack, which up to ffmpeg 7.1 forgets how long the last frame lasts
     # -reinit_filter 0: a change of picture size halfway would start both files again; scale adapts by itself.
     # ffmpeg runs in this folder, not in the temporary one: img%03d.png, file:clip.mp4 and concat:a.ts|b.ts are relative to it.
     with tempfile.TemporaryDirectory() as tmp:

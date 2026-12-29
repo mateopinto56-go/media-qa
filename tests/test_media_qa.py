@@ -973,6 +973,9 @@ class FlashSampling(unittest.TestCase):
             for fps in (1, 5, 6, 8, 10, 15, 30):
                 self.check(video, 1, "--fps", fps)
 
+    def test_a_video_of_one_picture_per_second_is_whole(self):
+        self.check(self.video("slow.mp4", 1, 0, 3), 0)  # its last picture lasts a second: vstack forgets it up to ffmpeg 7.1
+
     def test_default_sees_flashes_of_50_and_60_fps_video(self):
         for rate in (50, 60):
             self.check(self.video("fast%d.mp4" % rate, rate, rate // 2), 1)
