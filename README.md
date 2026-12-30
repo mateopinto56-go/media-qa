@@ -15,7 +15,7 @@ Two Python commands without dependencies, built on `ffmpeg` and `ffprobe`.
 | Tool | What it does |
 | --- | --- |
 | `bin/video-a11y-check` | Fails if the captions start late, end early or leave out too much of the speech, and if a large enough area flashes: about 3 % of a 16:9 picture. |
-| `bin/audio-loudness` | `measure` gives the loudness in LUFS, `check` compares it with a target and a true-peak limit, `normalize` sets it in two passes, and `mix` lowers the music while somebody speaks. |
+| `bin/audio-loudness` | `measure` gives the loudness in LUFS, `check` compares it with a target and a true-peak limit, `normalize` sets it in two passes and leaves out the picture, and `mix` lowers the music while somebody speaks. |
 
 > **If you use v0.1.0, you can lose a recording:** its `audio-loudness normalize` and `mix` can overwrite the source if the output is the same file written another way, such as `./voice.wav`, a link or `file:voice.wav`. It is fixed in v0.2.0. If you stay on v0.1.0, write to a new file name in another folder.
 
