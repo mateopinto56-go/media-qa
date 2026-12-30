@@ -22,11 +22,21 @@ jobs:
       - run: bash tests/run.sh
 
   macos:
-    runs-on: macos-latest
+    runs-on: macos-15-intel  # GitHub cancelled this job three times in one day: no Apple silicon machine was free
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-      - run: brew install ffmpeg
+      # Homebrew has no package of ffmpeg for Intel. These static builds are the version that Ubuntu 24.04 installs above
+      - run: |
+          mkdir "$RUNNER_TEMP/ffmpeg" && cd "$RUNNER_TEMP/ffmpeg"
+          base=https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1
+          curl -fsSL --retry 3 --max-time 120 -o ffmpeg.gz "$base/ffmpeg-darwin-x64.gz"
+          curl -fsSL --retry 3 --max-time 120 -o ffprobe.gz "$base/ffprobe-darwin-x64.gz"
+          echo "929b375c1182d956c51f7ac25e0b2b0411fb01f6f407aa15c9758efeb4242106  ffmpeg.gz
+          d4da574d6e2e197bd259b47d69cf262df9e312af24ad960444f6d806d3d4c186  ffprobe.gz" | shasum -a 256 -c -
+          gunzip ffmpeg.gz ffprobe.gz && chmod +x ffmpeg ffprobe
+          echo "$PWD" >> "$GITHUB_PATH"
+      - run: ffmpeg -version && ffprobe -version
       - run: bash tests/run.sh

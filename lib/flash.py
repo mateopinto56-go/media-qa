@@ -1,7 +1,8 @@
 """Flash analysis inspired by the general flash threshold of WCAG 2.x (Success Criterion 2.3.1, Three Flashes or Below Threshold).
 
 Definitions used (a documented approximation, not a certified implementation):
-  * The frame is reduced to a grid of blocks; each block has a relative luminance in 0..1.
+  * The frame is reduced to a grid of blocks; each block has a relative luminance in 0..1, from its red, green and blue
+    with the weights of WCAG and a gamma of 2.2.
   * A transition is a change of at least `delta` (0.10) in relative luminance against the last extreme,
     where the darker of the two values is below `dark` (0.80).
   * Opposite-direction transitions alternate; the limit is `limit` (7) of them in one second: three and a half flashes, slightly
@@ -13,8 +14,7 @@ Definitions used (a documented approximation, not a certified implementation):
     10 degree visual field placed anywhere on the picture. The field is the estimate in Note 1 of the WCAG definition:
     341 x 256 pixels with the content viewed at 1024 x 768, here with the video filling that screen.
 Limits: no saturated-red analysis, interlaced video is read by whole frames, so a flash between the two fields of a frame is
-missed, luminance is approximated from gray,
-areas are rounded up to whole blocks (a finer --grid is more exact), patterns about the size of a block or finer, or faint
+missed, areas are rounded up to whole blocks (a finer --grid is more exact), patterns about the size of a block or finer, or faint
 ones that fill no block, can average out and be missed, edges that cover less than about a sixth of a block can be missed in
 bright, low-contrast flashes, and a video viewed larger than assumed (full screen at 1920 x 1080 CSS pixels, for example)
 needs a stricter check.
@@ -130,5 +130,9 @@ class FlashDetector:
                 "threshold_area": self.area, "limit_transitions": self.limit}
 
 
-def luminance(byte):
-    return (byte / 255.0) ** GAMMA
+RED, GREEN, BLUE = ([weight * (byte / 255.0) ** GAMMA for byte in range(256)] for weight in (0.2126, 0.7152, 0.0722))
+
+
+def luminances(rgb):
+    """Relative luminance of each pixel of packed 8-bit RGB. From gray alone, a strong color would come out darker than it is."""
+    return [RED[r] + GREEN[g] + BLUE[b] for r, g, b in zip(rgb[0::3], rgb[1::3], rgb[2::3])]

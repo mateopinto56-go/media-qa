@@ -40,7 +40,7 @@ TO_THE_TIMES = r"""for a; do case "$a" in *file=*/frames.txt*) cd "$(printf %s "
 # for a fake ffmpeg: 30 black 32x18 frames in one second, with their times
 ONE_SECOND = """for i in 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29; do
 echo "frame:$i pts:$((i * 33333)) pts_time:0"; done | tee frames.txt > ticks.txt
-head -c 17280 /dev/zero
+head -c 103680 /dev/zero
 """
 
 
@@ -168,7 +168,7 @@ class FlashArea(unittest.TestCase):
         """2 s at 30 fps where the blocks (column, row) in hot flash 5 times per second over black.
         They flash white, or the gray level given if hot is a dict."""
         levels = hot if isinstance(hot, dict) else dict.fromkeys(hot, 255)
-        lit = bytes(levels.get((x, y), 0) for y in range(grid[1]) for x in range(grid[0]))
+        lit = b"".join(bytes([levels.get((x, y), 0)] * 3) for y in range(grid[1]) for x in range(grid[0])) * 2  # in color, and below it in gray
         raw = b"".join(lit if i // 3 % 2 else bytes(len(lit)) for i in range(60))
 
         def ffmpeg(cmd, **kw):
@@ -236,6 +236,9 @@ class FlashArea(unittest.TestCase):
         self.assertEqual(anamorphic["worst_area"], wide["worst_area"])
 
 
+DETAILS = "docs/how-it-checks.md", "docs/how-it-checks.es.md"
+
+
 class Docs(unittest.TestCase):
     def read(self, *names):
         return [(n, (ROOT / n).read_text(encoding="utf-8")) for n in names]
@@ -245,46 +248,45 @@ class Docs(unittest.TestCase):
             self.assertIn("git clone https://github.com/mateopinto56-go/media-qa.git && cd media-qa\n", text, name)
 
     def test_dynamic_loudnorm_fallback_is_documented(self):
-        for name, text in self.read("README.md", "README.es.md", "bin/audio-loudness"):
+        for name, text in self.read(*DETAILS, "bin/audio-loudness"):
             self.assertRegex(text, r"dynamic mode|modo dinámico", name)
 
     def test_flash_sampling_is_documented(self):
         self.assertNotIn("sampling rate", flash.__doc__)  # there is none: every frame is measured
-        for name, text in self.read("README.md", "README.es.md"):
-            self.assertRegex(text, r"Every frame of the video is measured|Se miden todos los cuadros", name)
+        for name, text in self.read(*DETAILS):
+            self.assertRegex(text, r"Every frame is measured|Se miden todos los cuadros", name)
             self.assertRegex(text, r"`--fps`[^.]*(no effect|no hace nada)", name)
-        for name, text in self.read("README.md", "README.es.md", "lib/flash.py"):
+        for name, text in self.read(*DETAILS, "lib/flash.py"):
             self.assertRegex(text, r"(?i)interlaced|entrelazado", name)
 
     def test_full_screen_on_an_ordinary_monitor_is_a_documented_limit(self):
-        for name, text in self.read("README.md", "README.es.md", "lib/flash.py"):
+        for name, text in self.read(*DETAILS, "lib/flash.py"):
             self.assertIn("1920 x 1080", text, name)
 
     def test_false_alarms_from_motion_next_to_a_flash_are_documented(self):
-        for name, text in self.read("README.md", "README.es.md", "lib/flash.py"):
+        for name, text in self.read(*DETAILS, "lib/flash.py"):
             self.assertNotIn("same rhythm", text, name)
             self.assertRegex(text, r"camera shake|cámara en mano|other motion next to a flash", name)
 
     def test_faint_edges_of_bright_flashes_are_a_documented_limit(self):
-        for name, text in self.read("README.md", "README.es.md", "lib/flash.py"):
+        for name, text in self.read(*DETAILS, "lib/flash.py"):
             self.assertRegex(text, r"about a sixth|un sexto", name)
 
     def test_limits_of_the_loudness_check_are_documented(self):
-        for name, text in self.read("README.md", "README.es.md", "bin/audio-loudness"):
+        for name, text in self.read(*DETAILS, "bin/audio-loudness"):
             self.assertRegex(text, r"needs free temporary space for a copy|necesita espacio temporal libre para una copia", name)
-        for name, text in self.read("README.md", "README.es.md"):
-            self.assertRegex(text, r"a cut WAV, CAF, MP3|un WAV, CAF, MP3[^.]* cortado", name)
+        for name, text in self.read(*DETAILS):
+            self.assertRegex(text, r"(?i)a cut WAV, CAF, MP3|un WAV, CAF, MP3[^.]* cortado", name)
 
     def test_minimum_python_is_the_same_everywhere(self):
         found = {re.search(r"Python (3\.\d+)", text).group(1) for _, text in self.read("README.md", "README.es.md", "CONTRIBUTING.md")}
         self.assertEqual(found, {"3.8"})
 
-    def test_readmes_point_to_both_places_with_flash_limits(self):
-        for (name, text), section in zip(self.read("README.md", "README.es.md"), ("Limits", "Límites")):
-            line = next(l for l in text.splitlines() if "`lib/flash.py`" in l)
-            self.assertNotRegex(line, r"Full details and limits|Los detalles y límites", name)
-            self.assertRegex(line, r"`lib/flash\.py`; .*\b%s\b" % section, name)
-            self.assertIn("\n## %s\n" % section, text, name)
+    def test_readmes_link_to_the_details(self):
+        for (name, text), page in zip(self.read("README.md", "README.es.md"), DETAILS):
+            self.assertIn("](%s)" % page, text, name)
+        for name, text in self.read(*DETAILS):
+            self.assertIn("[`lib/flash.py`](../lib/flash.py)", text, name)
 
     def test_readmes_name_the_sample_file_and_how_to_use_it(self):
         for name, text in self.read("README.md", "README.es.md"):
@@ -973,6 +975,9 @@ class FlashSampling(unittest.TestCase):
             for fps in (1, 5, 6, 8, 10, 15, 30):
                 self.check(video, 1, "--fps", fps)
 
+    def test_a_video_of_one_picture_per_second_is_whole(self):
+        self.check(self.video("slow.mp4", 1, 0, 3), 0)  # its last picture lasts a second: vstack forgets it up to ffmpeg 7.1
+
     def test_default_sees_flashes_of_50_and_60_fps_video(self):
         for rate in (50, 60):
             self.check(self.video("fast%d.mp4" % rate, rate, rate // 2), 1)
@@ -990,6 +995,33 @@ class FlashSampling(unittest.TestCase):
         video = TMP / "around.mkv"
         ff("-f", "lavfi", "-i", "color=c=gray:s=160x90:r=30:d=4,geq=lum='if(lt(T,2),143,if(lt(mod(N,4),2),124,158))':cb=128:cr=128", "-c:v", "ffv1", video)
         self.check(video, 1)
+
+    def test_flash_just_over_the_threshold(self):
+        # black and green 105 of 255, a change of 0.101: two levels lost on the way to RGB would hide it, and in gray it is 0.04
+        video = TMP / "just-over.mkv"
+        ff("-f", "lavfi", "-i", "color=c=black:s=64x64:r=30:d=2", "-f", "lavfi", "-i", "color=c=0x006900:s=64x64:r=30:d=2",
+           "-filter_complex", "[0][1]blend=all_expr='if(lt(mod(N,4),2),A,B)',format=yuv420p", "-c:v", "ffv1", video)
+        self.check(video, 1)
+
+    def test_large_video_without_a_color_matrix(self):
+        # black and a red that is 0.109 in BT.709 and 0.089 in BT.601: players read large videos as the first, small ones as the second
+        for size, tag, code in (("1280x720", "unknown", 1), ("640x360", "unknown", 0), ("1280x720", "smpte170m", 0), ("640x360", "bt709", 1)):
+            video = TMP / ("matrix-%s-%s.mkv" % (size, tag))
+            ff("-f", "lavfi", "-i", "color=c=black:s=16x16:r=30:d=2,geq=lum='if(lt(mod(N,4),2),16,50)':cb='if(lt(mod(N,4),2),128,109)':cr='if(lt(mod(N,4),2),128,211)',"
+               "scale=%s:flags=neighbor,setparams=colorspace=%s" % (size, tag), "-colorspace", tag, "-c:v", "ffv1", video)  # ffmpeg 5.1 takes the tag from the option only
+            self.check(video, code)
+
+    def test_flash_between_two_colors(self):
+        # seen in RGB and stored without loss, so that each picture has the color written here
+        def video(name, one, other):
+            ff("-f", "lavfi", "-i", "color=c=%s:s=64x64:r=30:d=2" % one, "-f", "lavfi", "-i", "color=c=%s:s=64x64:r=30:d=2" % other,
+               "-filter_complex", "[0]format=gbrp[a];[1]format=gbrp[b];[a][b]blend=all_expr='if(lt(mod(N,4),2),A,B)'", "-c:v", "ffv1", TMP / name)
+            return TMP / name
+        for n, (one, other, code) in enumerate((
+                ("0x000000", "0xff0000", 1), ("0x000000", "0x800080", 0), ("0x000000", "0xb000b0", 1), ("0x000000", "0x007800", 1),
+                ("0x00ff00", "0x969696", 1), ("0x000000", "0x0000ff", 0),  # blue on black changes luminance by 0.07 only
+                ("0xff0000", "0x808080", 1), ("0x00c800", "0xacacac", 1))):  # the same luminance, seen in gray
+            self.check(video("colors%d.mkv" % n, one, other), code)
 
     def test_three_flashes_per_second_pass_at_any_rate(self):
         for rate in (24, 30, 60):
@@ -1163,7 +1195,7 @@ class FailingFfmpeg(unittest.TestCase):
 
     def test_flash_decode_failure(self):
         # ten black 32x18 frames, then a failure
-        env = self.fake("head -c 5760 /dev/zero\nexit 1\n")
+        env = self.fake("head -c 34560 /dev/zero\nexit 1\n")
         self.assert_error(tool("video-a11y-check", self.video, "--skip-captions", env=env))
 
     def test_silencedetect_failure(self):
@@ -1204,7 +1236,7 @@ class FailingFfmpeg(unittest.TestCase):
 
     def test_frames_without_times_are_not_a_pass(self):
         for times in ("", "echo 'frame:0 pts:NOPTS pts_time:NOPTS' > frames.txt\n", "printf 'frame:0 pts:5\\nframe:1 pts:3\\n' > frames.txt\n"):
-            env = self.fake(times + "head -c %d /dev/zero\n" % (576 * max(1, times.count("frame:"))))
+            env = self.fake(times + "head -c %d /dev/zero\n" % (3456 * max(1, times.count("frame:"))))
             self.assert_error(tool("video-a11y-check", self.video, "--skip-captions", env=env))
 
     def test_loudness_failure(self):

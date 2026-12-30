@@ -2,7 +2,7 @@
 
 What changed in each release, newest first. Versions follow [Semantic Versioning](https://semver.org).
 
-## Unreleased
+## [v0.3.0](https://github.com/mateopinto56-go/media-qa/releases/tag/v0.3.0) - 2026-12-30
 
 `video-a11y-check` counted captions that nobody would see. **A video that passed may fail now**, and the message says why:
 
@@ -11,7 +11,11 @@ What changed in each release, newest first. Versions follow [Semantic Versioning
 - So did a `.vtt` with times like `00:00:01,500`, with a comma. Browsers leave out those cues.
 - The text of a `.vtt` cue after an empty line counted. Browsers leave it out.
 
+It also missed flashes of strong colors. Brightness was taken from a gray copy of the picture, where a strong color comes out darker than it is, so a whole screen flashing between black and red, purple or dark green passed. It is taken from red, green and blue now, and the gray copy is still measured too, so what failed before still fails. The colors of a large video that does not say how they are stored are read as players do, as BT.709. **Here too, a video that passed may fail.**
+
 An `.srt` in UTF-16 with a byte order mark, as some Windows programs save it, failed with "no cues". It is read now.
+
+The README is shorter and has a recording. How each check works, and everything that it can miss, moved to [docs/how-it-checks.md](docs/how-it-checks.md).
 
 ## [v0.2.0](https://github.com/mateopinto56-go/media-qa/releases/tag/v0.2.0) - 2026-12-24
 
