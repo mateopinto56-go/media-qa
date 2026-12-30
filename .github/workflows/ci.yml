@@ -22,11 +22,20 @@ jobs:
       - run: bash tests/run.sh
 
   macos:
-    runs-on: macos-15  # macos-latest moves to another version by itself
+    runs-on: macos-15-intel  # GitHub cancelled this job three times in one day: no Apple silicon machine was free
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-      - run: brew install ffmpeg
+      # Homebrew has no package of ffmpeg for Intel. This is the static build that ffmpeg.org links to
+      - run: |
+          mkdir "$RUNNER_TEMP/ffmpeg" && cd "$RUNNER_TEMP/ffmpeg"
+          curl -fsSLO --retry 3 https://evermeet.cx/ffmpeg/ffmpeg-9.1.zip
+          curl -fsSLO --retry 3 https://evermeet.cx/ffmpeg/ffprobe-9.1.zip
+          echo "9962f7b3c01af9ac89673c91df9ef998343a280ac0857c295e2d2a301820598a  ffmpeg-9.1.zip
+          fe81b028c213d6387a5c6b315692b3ceddcd31eb6dae55bbcae257a862573918  ffprobe-9.1.zip" | shasum -a 256 -c -
+          unzip -q ffmpeg-9.1.zip && unzip -q ffprobe-9.1.zip
+          echo "$PWD" >> "$GITHUB_PATH"
+      - run: ffmpeg -version && ffprobe -version
       - run: bash tests/run.sh
