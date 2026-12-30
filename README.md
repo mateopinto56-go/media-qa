@@ -41,7 +41,7 @@ audio-loudness normalize raw.wav episode.wav --lufs -16 --true-peak -1.5
 audio-loudness mix voice.wav music.wav final.wav --music-db -10 --lufs -14
 ```
 
-The names of the files stand for your own; the repository ships no media. In `normalize` and `mix` the last one is the output. Do not write it over a file that an `.m3u8` or `.ffconcat` input names: the tool does not look inside those lists.
+The names of the files stand for your own; the repository ships no media. In `normalize` and `mix` the last one is the output. If the input is a list of files, such as `.m3u8`, `.ffconcat` or `.txt`, do not write the output over a file that the list names: the tool does not look inside the list, and that file is lost without a warning.
 
 - **Captions:** without `--captions`, `video-a11y-check` uses `talk.srt` or `talk.vtt` next to the video, or an embedded subtitle stream. `--skip-captions` checks flashes only. `examples/talk.example.srt` is a sample file.
 - **Exit codes:** `0` passed, `1` failed, `2` error. A check that passes may print only `PASS` and the number of the criterion.
