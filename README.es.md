@@ -41,7 +41,7 @@ audio-loudness normalize raw.wav episode.wav --lufs -16 --true-peak -1.5
 audio-loudness mix voice.wav music.wav final.wav --music-db -10 --lufs -14
 ```
 
-Los nombres de los archivos representan los tuyos; el repositorio no trae medios. En `normalize` y `mix` el último es la salida.
+Los nombres de los archivos representan los tuyos; el repositorio no trae medios. En `normalize` y `mix` el último es la salida. No la escribas sobre un archivo que nombre una lista `.m3u8` o `.ffconcat` de entrada: la herramienta no mira dentro de esas listas.
 
 - **Subtítulos:** sin `--captions`, `video-a11y-check` usa `talk.srt` o `talk.vtt` junto al vídeo, o una pista de subtítulos incrustada. `--skip-captions` revisa solo los destellos. `examples/talk.example.srt` es un archivo de muestra.
 - **Códigos de salida:** `0` pasa, `1` falla, `2` error. Una comprobación superada puede imprimir solo `PASS` y el número del criterio.
