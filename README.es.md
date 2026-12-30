@@ -10,7 +10,7 @@ Revisa un vídeo o una grabación desde la terminal antes de publicarlos:
 
 Dos órdenes de Python sin dependencias, sobre `ffmpeg` y `ffprobe`.
 
-![Terminal: video-a11y-check no aprueba una charla con subtítulos que acaban 7 segundos antes que la voz, ni un vídeo que parpadea. audio-loudness no aprueba una grabación demasiado baja, de -30,7 LUFS, escribe una copia con el volumen correcto, y la copia pasa.](docs/demo.gif)
+![Terminal: video-a11y-check no aprueba un vídeo que parpadea. audio-loudness no aprueba una grabación demasiado baja, de -30,7 LUFS, escribe una copia con el volumen correcto, y la copia pasa.](docs/demo.gif)
 
 | Herramienta | Qué hace |
 | --- | --- |

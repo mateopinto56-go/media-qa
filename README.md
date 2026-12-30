@@ -10,7 +10,7 @@ Check a video or a recording from the terminal before you publish it:
 
 Two Python commands without dependencies, built on `ffmpeg` and `ffprobe`.
 
-![Terminal: video-a11y-check fails a talk whose captions end 7 seconds before the speech, and a promo that flashes. audio-loudness fails a recording that is too quiet, at -30.7 LUFS, writes a copy at the right level, and the copy passes.](docs/demo.gif)
+![Terminal: video-a11y-check fails a promo that flashes. audio-loudness fails a recording that is too quiet, at -30.7 LUFS, writes a copy at the right level, and the copy passes.](docs/demo.gif)
 
 | Tool | What it does |
 | --- | --- |
