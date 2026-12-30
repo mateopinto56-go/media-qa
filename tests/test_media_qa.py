@@ -1008,7 +1008,7 @@ class FlashSampling(unittest.TestCase):
         for size, tag, code in (("1280x720", "unknown", 1), ("640x360", "unknown", 0), ("1280x720", "smpte170m", 0), ("640x360", "bt709", 1)):
             video = TMP / ("matrix-%s-%s.mkv" % (size, tag))
             ff("-f", "lavfi", "-i", "color=c=black:s=16x16:r=30:d=2,geq=lum='if(lt(mod(N,4),2),16,50)':cb='if(lt(mod(N,4),2),128,109)':cr='if(lt(mod(N,4),2),128,211)',"
-               "scale=%s:flags=neighbor,setparams=colorspace=%s" % (size, tag), "-c:v", "ffv1", video)
+               "scale=%s:flags=neighbor,setparams=colorspace=%s" % (size, tag), "-colorspace", tag, "-c:v", "ffv1", video)  # ffmpeg 5.1 takes the tag from the option only
             self.check(video, code)
 
     def test_flash_between_two_colors(self):
