@@ -164,6 +164,11 @@ class FlashArea(unittest.TestCase):
         cls.cli = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
         loader.exec_module(cls.cli)
 
+    def test_grid_sides_go_from_1_to_1000(self):
+        self.assertEqual([self.cli.grid_size(x) for x in ("1x1", "1000x1000")], [(1, 1), (1000, 1000)])
+        for bad in ("0x1", "1x0", "1001x1", "1x1001"):
+            self.assertRaises(argparse.ArgumentTypeError, self.cli.grid_size, bad)
+
     def check(self, hot, width=1024, height=768, grid=(32, 18), **stream):
         """2 s at 30 fps where the blocks (column, row) in hot flash 5 times per second over black.
         They flash white, or the gray level given if hot is a dict."""
@@ -337,7 +342,7 @@ class VideoCli(unittest.TestCase):
 
     def test_late_and_partial_captions_fail(self):
         r = tool("video-a11y-check", self.speech, "--captions", self.late, "--skip-flash")
-        self.assertEqual(r.returncode, 1); self.assertIn("first cue", r.stdout)
+        self.assertEqual(r.returncode, 1); self.assertIn("first cue starts 1.5s after speech starts", r.stdout)
 
     def test_captions_file_without_cues_is_named(self):
         srt = TMP / "nocues.srt"
