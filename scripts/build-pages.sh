@@ -12,7 +12,10 @@ mkdir _site
 pandoc README.md --from=gfm-raw_html --to=html5 --standalone \
   --lua-filter=scripts/pages-links.lua --template=scripts/pages.html --metadata pagetitle="media-qa: check a video before you publish it" \
   --metadata canonical="https://mateopinto56-go.github.io/${source_url##*/}/" --metadata description="Check a video before you publish it: loudness (EBU R128), caption coverage (WCAG 1.2.2) and a basic flash test (WCAG 2.3.1). It can miss flashes. Python and ffmpeg." \
+  --metadata image="$(curl -fsSL --max-time 20 "$source_url" | sed -n 's/.*<meta property="og:image" content="\([^"]*\)".*/\1/p' | head -1)" \
   --output=_site/index.html
+# Long commands scroll sideways: with the keyboard too.
+perl -pi -e 's/<pre(?=[\s>])/<pre tabindex="0"/g' _site/index.html
 # No active tags in the output.
 if grep -Eiq '<(script|iframe|object|embed)|<[a-z][^>]* on[a-z]+=' _site/index.html; then echo 'Active HTML in the output'; exit 1; fi
 grep -q '<main>' _site/index.html

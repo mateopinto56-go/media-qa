@@ -15,7 +15,7 @@ Dos órdenes de Python sin dependencias, sobre `ffmpeg` y `ffprobe`.
 | Herramienta | Qué hace |
 | --- | --- |
 | `bin/video-a11y-check` | Falla si los subtítulos empiezan tarde, acaban pronto o se dejan demasiada habla, y si parpadea una zona bastante grande: alrededor del 3 % de una imagen 16:9. |
-| `bin/audio-loudness` | `measure` da la sonoridad en LUFS, `check` la compara con un objetivo y un límite de pico real, `normalize` la ajusta en dos pasadas y `mix` baja la música mientras alguien habla. |
+| `bin/audio-loudness` | `measure` da la sonoridad en LUFS, `check` la compara con un objetivo y un límite de pico real, `normalize` la ajusta en dos pasadas y deja fuera la imagen, y `mix` baja la música mientras alguien habla. |
 
 > **Si usas la v0.1.0, puedes perder una grabación:** su `audio-loudness normalize` y su `mix` pueden sobrescribir el original si la salida es el mismo archivo escrito de otra forma, como `./voz.wav`, un enlace o `file:voz.wav`. Está arreglado en la v0.2.0. Si sigues con la v0.1.0, escribe en un archivo con nombre nuevo y en otra carpeta.
 
